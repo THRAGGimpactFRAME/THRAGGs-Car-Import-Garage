@@ -7,12 +7,28 @@
 ## What you need
 
 - GTA VI 1.0.2.1 and LMB 0.9.1 with VISE. For Tequila see step 7.
-- A car file for GTA 5 or FiveM: `.yft`, or an `.rpf`, `.zip`, `.rar` or `.7z` with one in it. It must not be locked.
+- A car file for GTA 5 or FiveM (see [Where to get car files](#where-to-get-car-files)): `.yft`, or an `.rpf`, `.zip`, `.rar` or `.7z` with one in it. It must not be locked.
 - **Permission to use the model.** Most free models have an author and terms. Read them.
 - Free disk space: 2 GB for a build. The first car also needs about 8 GB on the disk with LMB, because a changed copy of the game's start file is made there.
 - GTA VI closed while you build.
 
 A normal road car with four wheels is the best first try.
+
+## Where to get car files
+
+You can use modded car models made for GTA 5. One place with many of them is **[LibertyCity.net, GTA 5 vehicles](https://libertycity.net/files/gta-5/vehicles/)**.
+
+1. Open the section [Cars](https://libertycity.net/files/gta-5/vehicles/cars/) and choose a car.
+2. Look at **Files inside** on its page. There should be a `.yft` or a `dlc.rpf`. Pages with only `.ytd` files are paint jobs or textures, not cars.
+3. Read the description: who made the model, and what the author allows.
+4. Press **Download** and choose **Archive**, not "Auto-install". Auto-install is meant for GTA 5. The launcher needs the archive itself.
+5. You don't have to unpack it. Drop the `.zip`, `.rar` or `.7z` on the launcher window, as in step 2 below.
+
+"Replace" and "Add-On" files can both be used. Motorbikes, boats, planes and trailers can't.
+
+Not every model works: some are locked, and some have parts that need fixing by hand. The launcher tells you when it can't use a file, and it refuses downloads with a program in them.
+
+This project has nothing to do with LibertyCity.net and doesn't check the files there. The models belong to their authors: please give credit, and don't share a converted car without the author's permission.
 
 ## 1. Start the launcher
 

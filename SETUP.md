@@ -103,7 +103,7 @@ tools/venv/Scripts/python.exe -B tools/scratch-view/hostdata.py
 
 1. Start `Car Launcher.cmd`.
 2. The window "Set up" opens. Choose the LMB folder and let it read your game. The game folder is only read.
-3. "Add a car file": choose the GTA 5 car. Use only models you are allowed to use.
+3. "Add a car file": choose the GTA 5 car. Use only models you are allowed to use. [Where to get car files](docs/GUIDE-FIRST-CAR.md#where-to-get-car-files)
 4. Choose the GTA VI car it should be a variant of. Check the parts in 3D.
 5. Build and put it into the game, with the game closed.
 6. In the game: drive that GTA VI car into a car mod shop and open "Variants".
