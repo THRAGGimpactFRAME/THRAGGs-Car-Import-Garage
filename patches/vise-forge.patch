@@ -1,0 +1,31 @@
+diff --git a/plugins/vise-menu/src/scarlett_runtime.cpp b/plugins/vise-menu/src/scarlett_runtime.cpp
+index b972fc7..221d717 100644
+--- a/plugins/vise-menu/src/scarlett_runtime.cpp
++++ b/plugins/vise-menu/src/scarlett_runtime.cpp
+@@ -1421,7 +1421,7 @@ int find_spawned_vehicle(const natives::Invoker& inv,
+ 
+     int matches = 0;
+     for (size_t i = 0; i < after.size(); ++i) {
+-        if (after[i] == before.states[i] || (after[i] & raw.mask) == raw.mask) {
++        if (after[i] == before.states[i] || (after[i] & raw.mask) != raw.mask) {   // RealCarBodies 2026-12-25: a slot in use ends in the full mask (was reversed)
+             continue;
+         }
+         const uintptr_t entity_addr = raw.storage + i * raw.stride;
+@@ -1505,7 +1505,7 @@ bool find_nearest_empty_vehicle(const natives::Invoker& inv,
+     std::vector<uint64_t> checked;
+     checked.reserve(states.size());
+     for (size_t i = 0; i < states.size(); ++i) {
+-        if ((states[i] & raw.mask) == raw.mask) {
++        if ((states[i] & raw.mask) != raw.mask) {   // RealCarBodies: was reversed
+             continue;
+         }
+         const uintptr_t entity_addr = raw.storage + i * raw.stride;
+@@ -1554,7 +1554,7 @@ std::vector<vise::NativeHandle> find_nearby_vehicles(const natives::Invoker& inv
+         const float safe_max = (std::isfinite(max_distance) && max_distance > 0.5f) ? max_distance : 100.0f;
+ 
+         for (size_t i = 0u; i < states.size() && out.size() < max_results; ++i) {
+-            if ((states[i] & raw.mask) == raw.mask) {
++            if ((states[i] & raw.mask) != raw.mask) {   // RealCarBodies: was reversed
+                 continue;
+             }
+             const uintptr_t entity_addr = raw.storage + i * raw.stride;

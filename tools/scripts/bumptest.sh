@@ -1,0 +1,5 @@
+#!/bin/bash
+# bumptest.sh <tag> [speeds]: wheels before and after a hit (mm from the middle), repaired and set aside after each. A stock car bends up to 30 mm in a hard hit. Start each car with street.sh: several hits in a row drove the car off the map edge (2026-12-25); a result with a height under 0 or a speed over 5 does not count.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."; S=tools/scripts/say.sh; T=$1; shift; J="sus_dw_classic_small_*f wheel_*f wheel_*r"
+WAIT=1 bash $S "probe probe.dll joints $T-rest $J" | grep ^joints
+for v in ${@:-10 24}; do WAIT=3 bash $S "probe probe.dll push $v" >/dev/null; WAIT=1 bash $S "probe probe.dll health" "probe probe.dll joints $T-hit$v $J" | grep -E "^body|^joints" | cut -c1-110 | tee tools/logs/bump.txt; awk '/^body/{for(i=1;i<=NF;i++){if($i=="speed"&&$(i+1)>5)b=1; if($i=="at"&&$(i+3)<0)b=1}} END{if(b)print "DOES NOT COUNT: car still moving or under the map"}' tools/logs/bump.txt; WAIT=2 bash $S "probe probe.dll mend" "probe probe.dll hop 13 3 1" "probe probe.dll land" >/dev/null; WAIT=1 bash $S "probe probe.dll drop" >/dev/null; done

@@ -1,0 +1,14 @@
+name: Feature idea
+description: Something you would like to see
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes: {label: What should it do?}
+    validations: {required: true}
+  - type: dropdown
+    id: where
+    attributes: {label: Where?, options: [In the game, In the launcher, Both]}
+  - type: textarea
+    id: more
+    attributes: {label: "Examples, pictures, links"}

@@ -1,0 +1,6 @@
+#!/bin/bash
+# seatwhere.sh <car=hash>...: Jason on every seat 0-3 (Lucia, hidden, at the wheel): pelvis and head in the car's axes, one photo from the front each -> pictures/test/sw-<car>-<seat>.png
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."; export PLUG="$PWD/build/main/rehearsal/bin/plugins"; S=tools/scripts/say.sh; R=build/main/rehearsal/bin/scripts/rcb_rider.luau
+b(){ WAIT=1 bash $S "probe probe.dll body" | tail -1 | tr '|' '\n' | grep -E "pelvis|head" | tr -s ' ' | tr '\n' ' '; }
+for a in "$@"; do c=${a%%=*}; rm -f $R; bash tools/scripts/fresh.sh ${a#*=} >/dev/null 2>&1; echo "$c driver: $(b)"; cp tools/scripts/rcb_rider.luau $R; sleep 1
+  for n in ${SEATS:-0 1 2 3}; do WAIT=6 bash $S "probe probe.dll leave" >/dev/null; for t in 1 2 3; do r=$(WAIT=4 bash $S "probe probe.dll sit $n" | tail -1); x=$(b); python -c "import sys; p=sys.argv[1].split(); sys.exit(not (abs(float(p[2]))<.75 and float(p[4])<.9))" "$x" && break; WAIT=6 bash $S "probe probe.dll leave" >/dev/null; done; WAIT=1 bash $S "probe probe.dll cam ${CAM:-0 1.7 1.2 0 -1 .5 70}" >/dev/null; echo "$c seat $n: $r try $t $x"; powershell -NoProfile -ExecutionPolicy Bypass -File tools/scripts/shot.ps1 "$(pwd -W)/pictures/test/sw-$c-$n.png" >/dev/null; done; WAIT=1 bash $S "probe probe.dll cam" >/dev/null; done; rm -f $R

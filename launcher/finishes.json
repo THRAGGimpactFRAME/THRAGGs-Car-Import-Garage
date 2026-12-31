@@ -1,0 +1,316 @@
+{
+ "finishes": [
+  "Standard",
+  "Solid",
+  "Metallic",
+  "Matte"
+ ],
+ "colors": [
+  {
+   "name": "Black",
+   "rgb": "0d0d0d",
+   "kinds": [
+    "2a13d29a",
+    "0",
+    "0",
+    "f39c13cb"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "0d0d0d",
+    "",
+    "",
+    "000000"
+   ]
+  },
+  {
+   "name": "Dark gray",
+   "rgb": "404243",
+   "kinds": [
+    "9f719151",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "404243",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Silver",
+   "rgb": "afafaf",
+   "kinds": [
+    "a95fc669",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "afafaf",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Chrome",
+   "rgb": "c8ccd2",
+   "kinds": [
+    "19d9aba6",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Chrome",
+   "shades": [
+    "",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "White",
+   "rgb": "f0f0ee",
+   "kinds": [
+    "a97ae068",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "f0f0ee",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Red",
+   "rgb": "b01018",
+   "kinds": [
+    "a93503bd",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Solid",
+   "shades": [
+    "b01018",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Dark red",
+   "rgb": "560a10",
+   "kinds": [
+    "2eac1bca",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "560a10",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Orange",
+   "rgb": "de560e",
+   "kinds": [
+    "74d3e942",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "de560e",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Yellow",
+   "rgb": "e6b60e",
+   "kinds": [
+    "23572607",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "e6b60e",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Lime green",
+   "rgb": "7cc21e",
+   "kinds": [
+    "ff6b5507",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "7cc21e",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Dark green",
+   "rgb": "0f2e1b",
+   "kinds": [
+    "8eb40a0a",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "0f2e1b",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Light blue",
+   "rgb": "5a9ede",
+   "kinds": [
+    "22e39407",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "5a9ede",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Blue",
+   "rgb": "143fa6",
+   "kinds": [
+    "d4a7b41b",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "143fa6",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Dark blue",
+   "rgb": "0c1b42",
+   "kinds": [
+    "7f02b5ff",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "0c1b42",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Purple",
+   "rgb": "58289a",
+   "kinds": [
+    "4ec91249",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "58289a",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Pink",
+   "rgb": "de589a",
+   "kinds": [
+    "48fd1864",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "de589a",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Gold",
+   "rgb": "b8923a",
+   "kinds": [
+    "99fd08d1",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Solid",
+   "shades": [
+    "b8923a",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "Turquoise",
+   "rgb": "149e9e",
+   "kinds": [
+    "e4e77c8b",
+    "0",
+    "0",
+    "0"
+   ],
+   "standard": "Metallic",
+   "shades": [
+    "149e9e",
+    "",
+    "",
+    ""
+   ]
+  }
+ ]
+}

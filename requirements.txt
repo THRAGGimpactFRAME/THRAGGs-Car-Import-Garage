@@ -1,0 +1,12 @@
+# Python 3.12, 64-bit. Versions this project was used with.
+numpy==2.5.5
+pillow==13.0.0
+PyOpenGL==4.0.0
+PySide6-Essentials==6.12.1
+shiboken6==6.12.1
+mmh3==5.3.2
+zstandard==0.26.0
+zopfli==0.4.3
+# only for a few extra tools:
+# capstone      tools/scripts/gamedis.py, rundis.py
+# pefile        tools/scripts/exports.py, tools/installer/build.py

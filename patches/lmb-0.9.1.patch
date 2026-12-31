@@ -1,0 +1,673 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index b7c7881..b1db820 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -465,6 +465,7 @@ name = "larp-hle"
+ version = "0.1.0"
+ dependencies = [
+  "blake3",
++ "cc",
+  "larp-core",
+  "larp-deflate",
+  "larp-formats",
+diff --git a/apps/larp/src/car_bodies.rs b/apps/larp/src/car_bodies.rs
+new file mode 100644
+index 0000000..bb1ac70
+--- /dev/null
++++ b/apps/larp/src/car_bodies.rs
+@@ -0,0 +1,75 @@
++//! Optional start settings for add-on car bodies: `car-bodies\startup.env` beside
++//! `larp.exe`, or in the `bin` folder beside it. Without that file this program behaves like the plain release.
++//!
++//! Lines are `NAME=value`; `%BIN%` stands for the folder of `larp.exe`. Values
++//! that are already set (launcher, `[overrides]` in `lmb.toml`) win.
++use std::path::Path;
++
++const NAMES: &[&str] = &[
++    "VEHICLE_FORGE_STARTUP_ARCHIVE",
++    "VEHICLE_FORGE_STARTUP_ORIGINAL",
++    "VISE_NOTIFY_ONLY",
++    "VISE_PRIVATE_EARLY_FRAGMENTS",
++    "VISE_PRIVATE_EARLY_INFO",
++    "VISE_PRIVATE_STARTUP_ADDONS",
++    "VISE_VEHICLE_LABELS",
++    "VISE_STARTUP_RESOURCES",
++    "LARP_TTAS_SPINFIX",
++    "LARP_RECOMP_SYNC",
++];
++
++fn pairs(text: &str, bin: &str) -> Vec<(String, String)> {
++    text.trim_start_matches('\u{feff}')
++        .lines()
++        .map(str::trim)
++        .filter(|l| !l.is_empty() && !l.starts_with('#'))
++        .filter_map(|l| l.split_once('='))
++        .map(|(k, v)| (k.trim().to_owned(), v.trim().replace("%BIN%", bin)))
++        .filter(|(k, v)| NAMES.contains(&k.as_str()) && !v.is_empty())
++        .collect()
++}
++
++/// Call first in `main`, while this process has one thread.
++pub fn apply() {
++    let Some(bin) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else {
++        return;
++    };
++    // LMB 0.9 starts the converted game one folder above `bin`.
++    let Some((bin, file, text)) = [bin.join("bin"), bin].into_iter().find_map(|bin| {
++        let file = bin.join("car-bodies").join("startup.env");
++        std::fs::read_to_string(&file).ok().map(|text| (bin, file, text))
++    }) else {
++        return;
++    };
++    let found = pairs(&text, &bin.to_string_lossy());
++    // A missing file of the set would stop the game half way: then leave the cars out.
++    for (name, value) in &found {
++        let is_file = matches!(
++            name.as_str(),
++            "VEHICLE_FORGE_STARTUP_ARCHIVE" | "VISE_VEHICLE_LABELS" | "VISE_STARTUP_RESOURCES"
++        );
++        if is_file && !Path::new(value).is_file() {
++            eprintln!("car bodies: {value} is missing, starting without them");
++            return;
++        }
++    }
++    for (name, value) in found {
++        if std::env::var_os(&name).is_none() {
++            // SAFETY: called before any other thread of this process exists.
++            unsafe { std::env::set_var(&name, &value) };
++        }
++    }
++    eprintln!("car bodies: start settings read from {}", file.display());
++}
++
++#[test]
++fn reads_only_known_names() {
++    let got = pairs("# note\nVISE_NOTIFY_ONLY=1\nPATH=x\nVISE_VEHICLE_LABELS=%BIN%\\a.lang\nLARP_RECOMP_SYNC=\n", "D:\\b");
++    assert_eq!(
++        got,
++        vec![
++            ("VISE_NOTIFY_ONLY".to_owned(), "1".to_owned()),
++            ("VISE_VEHICLE_LABELS".to_owned(), "D:\\b\\a.lang".to_owned())
++        ]
++    );
++}
+diff --git a/apps/larp/src/direct.rs b/apps/larp/src/direct.rs
+index cb88f91..084c0e9 100644
+--- a/apps/larp/src/direct.rs
++++ b/apps/larp/src/direct.rs
+@@ -107,6 +107,7 @@ impl DirectCommand {
+ fn initialize(args: &NviDirectInitArgsV1, exe: &Path, title_args: &[String]) -> Result<()> {
+     ensure!(exe.is_absolute(), "Windows main-image path must be absolute");
+     let exe_dir = exe.parent().context("missing executable directory")?;
++    crate::car_bodies::apply();
+     set_default("LARP_LOG_FILE", &exe_dir.join("larp-startup.log"));
+     let cache_dir = exe_dir.join("cache");
+     if cache_dir.join("shaders/shaders.index").is_file() && cache_dir.join("shaders/shaders.data").is_file() {
+diff --git a/apps/larp/src/lib.rs b/apps/larp/src/lib.rs
+index b456be8..5571f5b 100644
+--- a/apps/larp/src/lib.rs
++++ b/apps/larp/src/lib.rs
+@@ -11,6 +11,7 @@ pub(crate) mod async_order_ring;
+ #[path = "native/audio_cmd_ring.rs"]
+ mod audio_cmd_ring;
+ mod buffer_deadline;
++mod car_bodies;
+ mod bench_route;
+ mod constant_slab;
+ mod constant_uploads;
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index 0294686..cbef1cb 100644
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -13,6 +13,7 @@ mod census;
+ mod constant_slab;
+ mod constant_uploads;
+ mod copyback;
++mod car_bodies;
+ #[cfg(windows)]
+ mod cpu_guard;
+ mod first_person_fov;
+@@ -544,6 +545,7 @@ fn print_settings_schema() -> Result<()> {
+ }
+ 
+ fn main() -> Result<()> {
++    car_bodies::apply();
+     if only_asks_settings_schema(std::env::args_os()) {
+         return print_settings_schema();
+     }
+diff --git a/apps/larp/src/mods.rs b/apps/larp/src/mods.rs
+index 10ebb25..b6514d8 100644
+--- a/apps/larp/src/mods.rs
++++ b/apps/larp/src/mods.rs
+@@ -111,10 +111,10 @@ pub(crate) fn load_xinput() -> anyhow::Result<()> {
+ 
+     let exe = std::env::current_exe()?;
+     let Some(bin) = exe.parent() else { return Ok(()) };
+-    let proxy = bin.join("xinput1_4.dll");
+-    if !proxy.is_file() {
++    // Real Car Bodies: the converted game lies one folder above `bin`, where VISE and its plugins are.
++    let Some(proxy) = [bin.join("xinput1_4.dll"), bin.join("bin").join("xinput1_4.dll")].into_iter().find(|p| p.is_file()) else {
+         return Ok(());
+-    }
++    };
+     let bytes = std::fs::read(&proxy)?;
+     let skip_proxy = configured_plugin_host().is_some_and(|host| {
+         let stem = Path::new(&host).file_stem().and_then(|s| s.to_str()).unwrap_or(&host);
+@@ -873,6 +873,9 @@ fn plan_installed_mods() -> ModPlan {
+         if let Some(files) = read_dir_mods(bin_dir.join("mods")) {
+             folders.push(files);
+         }
++        if let Some(files) = read_dir_mods(bin_dir.join("bin").join("mods")) {
++            folders.push(files);
++        }
+         if let Some(host_dll) = configured_plugin_host() {
+             let already_has_host = folders.iter().flatten().any(|p| {
+                 p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(&host_dll))
+diff --git a/apps/larp/src/native/run.rs b/apps/larp/src/native/run.rs
+index a3c8fc4..5d35103 100644
+--- a/apps/larp/src/native/run.rs
++++ b/apps/larp/src/native/run.rs
+@@ -363,6 +363,15 @@ pub fn run(
+     );
+     // The console's fixed drives: the package as `G:`, temporary files `T:`.
+     larp_hle::modules::files::mount_at('G', title_dir);
++    if let Err(error) = larp_hle::modules::files::configure_startup_archive(title_dir) {
++        // Play without the car bodies rather than not at all (e.g. after a game update).
++        eprintln!("car bodies: {error}, starting without them");
++        for name in ["VISE_PRIVATE_STARTUP_ADDONS", "VISE_STARTUP_RESOURCES", "VISE_NOTIFY_ONLY",
++                     "VISE_PRIVATE_EARLY_FRAGMENTS", "VISE_PRIVATE_EARLY_INFO", "VISE_VEHICLE_LABELS"] {
++            // SAFETY: the title and its plugins, the readers of these, are not loaded yet.
++            unsafe { std::env::remove_var(name) };
++        }
++    }
+     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
+     larp_hle::modules::files::mount_at('T', &temp);
+     larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
+@@ -573,7 +582,7 @@ pub fn run(
+     let start = if trace_jobs {
+         crate::tupdate_trace::start_main
+     } else {
+-        larp_hle::modules::placement::title_thread
++        larp_hle::modules::title_begin
+     };
+     crate::direct::start_stop_timer().context("starting LARP_STOP_AFTER_S timer")?;
+     start();
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 4cd5be1..fb43427 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -261,6 +261,15 @@ pub fn run(
+     );
+     // The console's fixed drives: the package as `G:`, temporary files `T:`.
+     larp_hle::modules::files::mount_at('G', title_dir);
++    if let Err(error) = larp_hle::modules::files::configure_startup_archive(title_dir) {
++        // Play without the car bodies rather than not at all (e.g. after a game update).
++        eprintln!("car bodies: {error}, starting without them");
++        for name in ["VISE_PRIVATE_STARTUP_ADDONS", "VISE_STARTUP_RESOURCES", "VISE_NOTIFY_ONLY",
++                     "VISE_PRIVATE_EARLY_FRAGMENTS", "VISE_PRIVATE_EARLY_INFO", "VISE_VEHICLE_LABELS"] {
++            // SAFETY: the title and its plugins, the readers of these, are not loaded yet.
++            unsafe { std::env::remove_var(name) };
++        }
++    }
+     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
+     larp_hle::modules::files::mount_at('T', &temp);
+     larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
+@@ -621,7 +630,7 @@ pub fn run(
+     let start = if trace_jobs {
+         crate::tupdate_trace::start_main
+     } else {
+-        larp_hle::modules::placement::title_thread
++        larp_hle::modules::title_begin
+     };
+     let main = unsafe { image.clone().spawn_main(dlls, start)? };
+     let result = main.join();
+diff --git a/crates/larp-hle/Cargo.toml b/crates/larp-hle/Cargo.toml
+index 00c8bfb..e8faae6 100644
+--- a/crates/larp-hle/Cargo.toml
++++ b/crates/larp-hle/Cargo.toml
+@@ -78,3 +78,6 @@ aftermath = ["larp-gpu/aftermath"]
+ 
+ [lints]
+ workspace = true
++
++[build-dependencies]
++cc = "1"
+diff --git a/crates/larp-hle/build.rs b/crates/larp-hle/build.rs
+index 7a8da4f..553bbe8 100644
+--- a/crates/larp-hle/build.rs
++++ b/crates/larp-hle/build.rs
+@@ -452,7 +452,10 @@ fn build_opus(compiler: Compiler, out_dir: &Path) {
+     archive(&objects, &out_dir.join("opus.lib"));
+ }
+ 
++include!("forge_probe.rs");
++
+ fn main() {
++    build_forge_probe();
+     println!("cargo::rustc-check-cfg=cfg(native_opus)");
+     println!("cargo:rerun-if-changed=build.rs");
+     for var in TARGET_TRIPLE_VARS {
+diff --git a/crates/larp-hle/forge_probe.rs b/crates/larp-hle/forge_probe.rs
+new file mode 100644
+index 0000000..42e97b9
+--- /dev/null
++++ b/crates/larp-hle/forge_probe.rs
+@@ -0,0 +1,13 @@
++fn build_forge_probe() {
++    println!("cargo:rerun-if-env-changed=VISE_STARTUP_SOURCE");
++    println!("cargo:rustc-check-cfg=cfg(vise_startup_probe)");
++    if let Some(root) = std::env::var_os("VISE_STARTUP_SOURCE") {
++        let root = std::path::PathBuf::from(root);
++        println!("cargo:rerun-if-changed=src/startup_probe.cpp");
++        println!("cargo:rerun-if-changed=src/more_models.hpp");
++        println!("cargo:rerun-if-changed={}",root.join("adapters/startup/dispatcher.hpp").display());
++        cc::Build::new().cpp(true).std("c++20").include(&root).include(root.join("sdk/include"))
++            .file("src/startup_probe.cpp").compile("vise_notify");
++        println!("cargo:rustc-cfg=vise_startup_probe");
++    }
++}
+diff --git a/crates/larp-hle/src/modules/files.rs b/crates/larp-hle/src/modules/files.rs
+index 98097b5..9bf037d 100644
+--- a/crates/larp-hle/src/modules/files.rs
++++ b/crates/larp-hle/src/modules/files.rs
+@@ -43,6 +43,55 @@ pub(crate) use host;
+ /// separator, no NUL).
+ static DRIVES: Mutex<Vec<(u16, Vec<u16>)>> = Mutex::new(Vec::new());
+ 
++// Vehicle Forge's optional, private startup archive. Installed before title imports run.
++static STARTUP_ARCHIVE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
++
++pub fn configure_startup_archive(title_dir: &Path) -> std::io::Result<()> {
++    let Some(path) = std::env::var_os("VEHICLE_FORGE_STARTUP_ARCHIVE") else {
++        return Ok(());
++    };
++    let path = std::path::PathBuf::from(path);
++    let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput,
++        "Vehicle Forge requires a separate private packs.rpf");
++    if !path.is_absolute() || path.file_name().and_then(|n| n.to_str()) != Some("packs.rpf") {
++        return Err(invalid());
++    }
++    let archive = path.canonicalize()?;
++    let original = title_dir.join("packs.rpf").canonicalize()?;
++    if archive == original || archive.parent() == original.parent() ||
++        !archive.is_file() || archive.metadata()?.len() != original.metadata()?.len() {
++        return Err(invalid());
++    }
++    // The changed copy belongs to one exact original: "<bytes>:<seconds of its last change>".
++    if let Ok(want) = std::env::var("VEHICLE_FORGE_STARTUP_ORIGINAL") {
++        let meta = original.metadata()?;
++        let time = meta.modified()?.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
++        if want != format!("{}:{time}", meta.len()) {
++            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
++                "the game's packs.rpf has changed since the cars were installed"));
++        }
++    }
++    let wide = archive.as_os_str().encode_wide().chain([0]).collect();
++    STARTUP_ARCHIVE.set(wide).map_err(|_| invalid())?;
++    eprintln!("VEHICLE_FORGE_STARTUP_ARCHIVE_OVERLAY_V1 active");
++    Ok(())
++}
++
++/// Resolve an exact package-root name, including case and ordinary path components.
++fn is_startup_archive(tail: &[u16]) -> bool {
++    let dot = b'.' as u16;
++    let mut parts = Vec::new();
++    for component in tail.split(|c| SEPARATORS.contains(c)) {
++        match component {
++            [] => {},
++            [d] if *d == dot => {},
++            [d,e] if [*d,*e] == [dot;2] => { parts.pop(); },
++            _ => parts.push(component),
++        }
++    }
++    parts.len() == 1 && String::from_utf16_lossy(parts[0]).eq_ignore_ascii_case("packs.rpf")
++}
++
+ fn drives() -> MutexGuard<'static, Vec<(u16, Vec<u16>)>> {
+     DRIVES.lock().unwrap_or_else(|e| e.into_inner())
+ }
+@@ -160,6 +209,17 @@ pub(crate) fn translate(path: &[u16]) -> Option<Vec<u16>> {
+     let drives = drives();
+     let (_, root) = drives.iter().find(|(l, _)| *l == letter)?;
+     let tail = &rest[2..];
++    if letter == u16::from(b'G') {
++        if let Some(archive) = STARTUP_ARCHIVE.get() {
++            if is_startup_archive(tail) {
++                return Some(archive.clone());
++            }
++            // Correct UNC/verbatim translation and confine package-relative paths to G:.
++            let mut out = verbatim(root, tail);
++            out.push(0);
++            return Some(out);
++        }
++    }
+     if prefix.is_empty() && root.len() + tail.len() >= LONG {
+         let mut out = verbatim(root, tail);
+         out.push(0);
+diff --git a/crates/larp-hle/src/modules/mod.rs b/crates/larp-hle/src/modules/mod.rs
+index adee2d0..b703c06 100644
+--- a/crates/larp-hle/src/modules/mod.rs
++++ b/crates/larp-hle/src/modules/mod.rs
+@@ -47,7 +47,7 @@ pub mod xuser;
+ use crate::HleModule;
+ 
+ pub(crate) fn all() -> Vec<HleModule> {
+-    vec![
++    let mut all = vec![
+         kernel::module(),
+         xgameruntime::module(),
+         gameinput::module(),
+@@ -71,7 +71,34 @@ pub(crate) fn all() -> Vec<HleModule> {
+         waits::module(),
+         xmem::module(),
+         xsystem::module(),
+-    ]
++    ];
++    #[cfg(vise_startup_probe)]
++    if std::env::var_os("VISE_NOTIFY_ONLY").is_some() {
++        all.push(HleModule {
++            name: "startup-notification",
++            dlls: &["api-ms-win-core-profile-l1-1-0.dll"],
++            exports: vec![crate::registry::HleExport {
++                name: "QueryPerformanceCounter",
++                address: vise_clock as *const () as usize,
++            }],
++        });
++    }
++    all
++}
++#[cfg(vise_startup_probe)]
++unsafe extern "system" {
++    fn vise_clock(out: *mut i64) -> i32;
++    fn vise_title_begin(image: usize);
++}
++pub fn title_begin() {
++    placement::title_thread();
++    #[cfg(vise_startup_probe)]
++    if std::env::var_os("VISE_NOTIFY_ONLY").is_some() {
++        if let Some(base) = crate::runtime::main_image() {
++            // SAFETY: this is the mapped title's owner thread before entry.
++            unsafe { vise_title_begin(base) };
++        }
++    }
+ }
+ 
+ /// `LARP_TRAINER=1` (off by default): maps a shared controller page at `0x5A52_4F58_0000`
+diff --git a/crates/larp-hle/src/more_models.hpp b/crates/larp-hle/src/more_models.hpp
+new file mode 100644
+index 0000000..752fc42
+--- /dev/null
++++ b/crates/larp-hle/src/more_models.hpp
+@@ -0,0 +1,113 @@
++// More places for car models (Real Car Bodies). The game asks its settings for the size of the
++// "CVehicleModelInfo" pool (350, 327 of them its own) in exactly two places: where the pool is made
++// (5ABBD20) and where the numbers of the model files are laid out (5CA7E40). Both calls become
++// "mov eax, kPlaces". Runs on the title's first thread before its entry point, so before either.
++// 500: the game collects vehicle models in lists of 512 (1DB89E0, on the stack, unchecked), so never go above 512.
++#pragma once
++#include <windows.h>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++namespace more_models {
++constexpr uint32_t kPlaces = 500;
++struct Site { uintptr_t hash, call; };                       // "mov r8d, CC6D84E1" and the call after it
++constexpr Site kSites[] = {{0x5abbd2d, 0x5abbd40}, {0x5ca7ebd, 0x5ca7ecc}};
++constexpr uintptr_t kAsk = 0x50cef40;                        // the question itself: (table, size, name, answer if missing)
++
++// Which vehicles go together with a model (what may ride on a car carrier, what a truck pulls): the game keeps
++// that in two maps and copies the answer into a list on the caller's stack, {places, used, model...} with 256
++// or 64 places, and never looks at "places". Its own cars fit; with 100 more the list runs over the return
++// address (crash at F6A075). These two are the same functions, but stop when the list is full.
++struct List { uint32_t places, used, id[1]; };
++struct Pick { uint32_t id; uint8_t hidden, ready, pad[2]; };
++struct Row { uint32_t key, pad[2], count; const Pick* pick; };
++struct Group { signed char mark[16]; Row row[16]; };
++struct Goes { uint32_t groups, pad0; const Group* group; uint32_t pad1, count; const Pick* pick; };
++static_assert(sizeof(Pick) == 8 && sizeof(Row) == 24 && sizeof(Group) == 0x190 && offsetof(Goes, count) == 0x14 && offsetof(Goes, pick) == 0x18);
++using Find = const Goes* (*)(uint32_t);
++inline Find g_find[2];
++
++inline void collect(const Goes* g, const unsigned char* keys, List* out, bool shown_only) {
++    if (!g) return;
++    for (uint32_t i = 0; i < g->count && out->used < out->places; ++i)
++        if (g->pick[i].ready == 1 && !(shown_only && g->pick[i].hidden)) out->id[out->used++] = g->pick[i].id;
++    if (!g->groups) return;
++    for (int k = 0; k < 9; ++k) {
++        uint32_t key;
++        std::memcpy(&key, keys + 8 * k, 4);
++        const uint32_t mask = g->groups - 1;
++        const Row* row = nullptr;
++        for (uint32_t at = (key >> 7) & mask, end = 0; !row && !end; at = (at + 1) & mask) {
++            const auto& t = g->group[at];
++            for (int i = 0; i < 16 && !row; ++i)
++                if (t.mark[i] == static_cast<signed char>(key & 0x7f) && t.row[i].key == key) row = &t.row[i];
++            for (int i = 0; i < 16; ++i) end |= t.mark[i] == -128;
++        }
++        if (!row) continue;
++        for (uint32_t i = 0; i < row->count; ++i) {
++            const auto& p = row->pick[i];
++            if (p.ready != 1 || (shown_only && p.hidden)) continue;
++            bool have = false;
++            for (uint32_t j = 0; j < out->used && !have; ++j) have = !((out->id[j] ^ p.id) & 0x3fffff);
++            if (have) continue;
++            if (out->used >= out->places) return;
++            out->id[out->used++] = p.id;
++        }
++    }
++}
++inline void rides(uint32_t model, const unsigned char* keys, List* out) { collect(g_find[0](model), keys, out, false); }
++inline void pulls(uint32_t model, const unsigned char* keys, List* out, bool shown_only) { collect(g_find[1](model), keys, out, shown_only); }
++struct Collector { uintptr_t at, call, find; const void* mine; };
++inline const Collector kCollectors[2] = {{0x52b2250, 0x52b2266, 0x0f69c70, reinterpret_cast<const void*>(&rides)},
++                                         {0x52b1490, 0x52b14a9, 0x04a0870, reinterpret_cast<const void*>(&pulls)}};
++
++inline bool apply(uintptr_t image) {
++    constexpr unsigned char name[6] = {0x41, 0xb8, 0xe1, 0x84, 0x6d, 0xcc};
++    for (const auto& s : kSites) {                           // both or none
++        unsigned char have[6]{}, call[5]{0xe8};
++        const auto to = static_cast<int32_t>(static_cast<int64_t>(kAsk) - static_cast<int64_t>(s.call + 5));
++        std::memcpy(call + 1, &to, 4);
++        SIZE_T n = 0;
++        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + s.hash), have, 6, &n) || std::memcmp(have, name, 6) ||
++            !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + s.call), have, 5, &n) || std::memcmp(have, call, 5)) {
++            std::fprintf(stderr, "car bodies: another game version, room for car models not changed\n");
++            return false;
++        }
++    }
++    constexpr unsigned char begin[16] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28};
++    for (const auto& c : kCollectors) {
++        unsigned char have[16]{}, call[5]{0xe8};
++        const auto to = static_cast<int32_t>(static_cast<int64_t>(c.find) - static_cast<int64_t>(c.call + 5));
++        std::memcpy(call + 1, &to, 4);
++        SIZE_T n = 0;
++        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + c.at), have, 16, &n) || std::memcmp(have, begin, 16) ||
++            !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + c.call), have, 5, &n) || std::memcmp(have, call, 5)) {
++            std::fprintf(stderr, "car bodies: another game version, room for car models not changed\n");
++            return false;
++        }
++    }
++    const auto put = [](uintptr_t where, const void* bytes, size_t size) {
++        auto* at = reinterpret_cast<void*>(where);
++        DWORD old = 0;
++        if (!VirtualProtect(at, size, PAGE_EXECUTE_READWRITE, &old)) return false;
++        std::memcpy(at, bytes, size);
++        VirtualProtect(at, size, old, &old);
++        FlushInstructionCache(GetCurrentProcess(), at, size);
++        return true;
++    };
++    for (int i = 0; i < 2; ++i) {                            // the lists first: more places are only safe with them
++        const auto& c = kCollectors[i];
++        g_find[i] = reinterpret_cast<Find>(image + c.find);
++        unsigned char jump[12] = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};   // mov rax, mine; jmp rax
++        std::memcpy(jump + 2, &c.mine, 8);
++        if (!put(image + c.at, jump, sizeof jump)) return false;
++    }
++    unsigned char set[5] = {0xb8};
++    std::memcpy(set + 1, &kPlaces, 4);
++    for (const auto& s : kSites)
++        if (!put(image + s.call, set, 5)) return false;
++    std::fprintf(stderr, "car bodies: room for %u car models\n", kPlaces);
++    return true;
++}
++}  // namespace more_models
+diff --git a/crates/larp-hle/src/startup_probe.cpp b/crates/larp-hle/src/startup_probe.cpp
+new file mode 100644
+index 0000000..c643f13
+--- /dev/null
++++ b/crates/larp-hle/src/startup_probe.cpp
+@@ -0,0 +1,92 @@
++// Opt-in Series-X notification experiment. Only observe title timing service
++// calls issued by the synchronous coordinator. No mount, no resolver writes.
++#include "adapters/startup/dispatcher.hpp"
++#include "more_models.hpp"
++#include <cstdio>
++#include <cstring>
++#include <optional>
++namespace {
++thread_local std::optional<vise::startup::Dispatcher> owner;
++thread_local uintptr_t image = 0;
++// LMB 0.9 converts the title's lock function (+4B40) into a jump to its own
++// version. VISE's mount only accepts the original first bytes. With the spin
++// fix switched off the jump leads back to the original code anyway, so the
++// original bytes go back in, on the owner thread before the title's entry.
++void original_lock(uintptr_t base) {
++    char off[4]{};
++    if (GetEnvironmentVariableA("LARP_TTAS_SPINFIX", off, sizeof off) != 1 || off[0] != '0') return;
++    auto* at = reinterpret_cast<unsigned char*>(base + 0x4b40);
++    constexpr unsigned char want[8] = {0x41,0x57,0x41,0x56,0x56,0x57,0x55,0x53};
++    if (at[0] != 0xe9 || std::memcmp(at + 5, want + 5, 3)) return;
++    DWORD old = 0;
++    if (!VirtualProtect(at, sizeof want, PAGE_EXECUTE_READWRITE, &old)) return;
++    std::memcpy(at, want, sizeof want);
++    VirtualProtect(at, sizeof want, old, &old);
++    FlushInstructionCache(GetCurrentProcess(), at, sizeof want);
++    std::fputs("car bodies: the game's own lock is back\n", stderr);
++}
++// LMB 0.9's converted game has extra sections behind the original ones, so its
++// header names a larger image. Mods written for 1.0.2.1 compare that number
++// with the original one and stay off (The Contractor, Leonida Outfitters).
++// Every original address is unchanged: the original number goes back into the
++// header in memory, before the title's entry. RCB_KEEP_IMAGE_SIZE=1 leaves it.
++void original_size(uintptr_t base) {
++    char keep[4]{};
++    if (GetEnvironmentVariableA("RCB_KEEP_IMAGE_SIZE", keep, sizeof keep)) return;
++    constexpr DWORD want = 0x0B06D000;
++    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
++    auto& size = nt->OptionalHeader.SizeOfImage;
++    if (nt->FileHeader.TimeDateStamp != 0x6AF783D4 || size <= want) return;
++    DWORD old = 0;
++    if (!VirtualProtect(&size, sizeof size, PAGE_READWRITE, &old)) return;
++    size = want;
++    VirtualProtect(&size, sizeof size, old, &old);
++    std::fputs("car bodies: the game's own size is back in its header\n", stderr);
++}
++}
++// Not earlier: PandaMart v8 has its own table for the converted game and must see it as it is while it loads.
++extern "C" void vise_title_begin(uintptr_t base) {
++    owner.emplace();
++    image = base;
++    more_models::apply(base);
++    original_lock(base);
++    original_size(base);
++    std::fprintf(stderr, "VISE_BRIDGE owner=%lu\n", GetCurrentThreadId());
++}
++extern "C" BOOL WINAPI vise_clock(LARGE_INTEGER* out) {
++    const BOOL ok = QueryPerformanceCounter(out);
++    if (!ok || !image) return ok;
++    const auto error = GetLastError();
++    void* frames[14]{};
++    const auto n = CaptureStackBackTrace(0, 14, frames, nullptr);
++    // Require a contiguous call chain, never just a thread name or state sample.
++    constexpr uintptr_t chain[] = {0x4e4bae4,0x4e4baa9,0x4e4ba89,0x53ec0da,
++                                   0x53ebff6,0x53ebf3a,0x661f0,0x1d109c9};
++    for (unsigned i=0; i+8<=n; ++i) {
++        unsigned j=0;
++        while (j<8) {
++            const uintptr_t rva = reinterpret_cast<uintptr_t>(frames[i+j])-image;
++            if (rva != chain[j] && !(j==5 && rva==0x53ebf66)) break;
++            ++j;
++        }
++        if (j!=8) continue;
++        short state[3]{};
++        SIZE_T bytes=0;
++        if (!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(image+0x71273b0),
++                state,sizeof state,&bytes) || bytes!=sizeof state) break;
++        std::fprintf(stderr,"VISE_STATE %d %d %d\n",state[0],state[1],state[2]);
++        if (state[0]!=2 || state[1]!=2 || state[2]!=-1) break;
++        std::fprintf(stderr,"VISE_COORDINATOR caller=%llx\n",reinterpret_cast<uintptr_t>(frames[i+5])-image);
++        image=0;
++        HMODULE core=nullptr;
++        if (GetModuleHandleExW(0,L"vise_core.dll",&core)) {
++            const auto result=owner->before_changeset_jobs(core);
++            std::fprintf(stderr,"VISE_BRIDGE thread=%lu state=2 status=%d\n",
++                         GetCurrentThreadId(),static_cast<int>(result));
++            FreeLibrary(core);
++        } else std::fputs("VISE_BRIDGE core unavailable\n",stderr);
++        break;
++    }
++    SetLastError(error);
++    return ok;
++}
+diff --git a/crates/larp-loader/src/tls.rs b/crates/larp-loader/src/tls.rs
+index 8551726..3052747 100644
+--- a/crates/larp-loader/src/tls.rs
++++ b/crates/larp-loader/src/tls.rs
+@@ -441,6 +441,29 @@ fn dirty_page_runs(orig: &[u8], planned: &[u8], page_size: usize) -> Vec<Range<u
+     runs
+ }
+ 
++// A plugin can finish installing a callback after the loader took its snapshot.
++// Preserve unrelated bytes on the same page during both commit and rollback.
++unsafe fn write_tls_delta(dst: *mut u8, before: &[u8], after: &[u8]) {
++    for (i, (&a, &b)) in before.iter().zip(after).enumerate() {
++        if a != b {
++            // SAFETY: caller provides a writable mapped run spanning both slices.
++            unsafe { dst.add(i).write(b) };
++        }
++    }
++}
++
++#[test]
++fn tls_commit_preserves_independent_changes_on_same_page() {
++    let mut live = [1u8, 8, 3];
++    let original = [1, 2, 3];
++    let planned = [4, 2, 6];
++    // SAFETY: both slices have the length of the live buffer.
++    unsafe { write_tls_delta(live.as_mut_ptr(), &original, &planned) };
++    assert_eq!(live, [4, 8, 6]);
++    unsafe { write_tls_delta(live.as_mut_ptr(), &planned, &original) };
++    assert_eq!(live, [1, 8, 3]);
++}
++
+ /// Commits changed code pages and returns (dirty pages, total pages).
+ ///
+ /// # Safety
+@@ -472,9 +495,9 @@ unsafe fn commit_dirty_pages<'a>(
+                 let old = protect(at, len, PAGE_EXECUTE_READWRITE)?;
+                 // SAFETY: writable, quiescent image and a disjoint heap snapshot.
+                 unsafe {
+-                    std::ptr::copy_nonoverlapping(planned[run.clone()].as_ptr(), at as *mut u8, len);
++                    write_tls_delta(at as *mut u8, &orig[run.clone()], &planned[run.clone()]);
+                 }
+-                committed.push((at, &orig[run], old));
++                committed.push((at, &orig[run.clone()], &planned[run], old));
+                 protect(at, len, old)?;
+                 // SAFETY: flush only the bytes just written in our image.
+                 unsafe { FlushInstructionCache(GetCurrentProcess(), at as _, len) };
+@@ -485,12 +508,12 @@ unsafe fn commit_dirty_pages<'a>(
+     })();
+ 
+     if result.is_err() {
+-        for (at, orig, old) in committed.into_iter().rev() {
++        for (at, orig, planned, old) in committed.into_iter().rev() {
+             let len = orig.len();
+             let restore = (|| {
+                 protect(at, len, PAGE_EXECUTE_READWRITE)?;
+                 // SAFETY: writable image and the disjoint original snapshot.
+-                unsafe { std::ptr::copy_nonoverlapping(orig.as_ptr(), at as *mut u8, len) };
++                unsafe { write_tls_delta(at as *mut u8, planned, orig) };
+                 let restored = protect(at, len, old);
+                 // SAFETY: flush the bytes restored in our image.
+                 unsafe { FlushInstructionCache(GetCurrentProcess(), at as _, len) };

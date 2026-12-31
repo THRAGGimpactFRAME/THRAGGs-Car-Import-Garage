@@ -1,0 +1,520 @@
+diff --git a/native/crates/tequila-pc/build.rs b/native/crates/tequila-pc/build.rs
+index fdb3a16..cf0fa27 100644
+--- a/native/crates/tequila-pc/build.rs
++++ b/native/crates/tequila-pc/build.rs
+@@ -254,6 +254,7 @@ fn main() {
+     println!("cargo:rerun-if-changed=guard");
+     cc::Build::new().cpp(true).file("guard/antilag.cpp").compile("tequila_antilag");
+     cc::Build::new().file("guard/seh_guard.c").compile("tequila_guard");
++    cc::Build::new().cpp(true).std("c++20").file("guard/car_bodies.cpp").compile("tequila_car_bodies");
+     let dir = Path::new("../../locales");
+     println!("cargo:rerun-if-changed={}", dir.display());
+     let mut files: Vec<_> = std::fs::read_dir(dir)
+diff --git a/native/crates/tequila-pc/guard/car_bodies.cpp b/native/crates/tequila-pc/guard/car_bodies.cpp
+new file mode 100644
+index 0000000..7a101b8
+--- /dev/null
++++ b/native/crates/tequila-pc/guard/car_bodies.cpp
+@@ -0,0 +1,126 @@
++// Our cars at the start of the game (Real Car Bodies), from our change of LMB 0.9.1.
++#include <windows.h>
++#include <atomic>
++#include <cstdarg>
++#include <cstdio>
++#include <cstring>
++#include <optional>
++#define VISE_CALL __cdecl
++extern "C" void car_bodies_say(const char* text, size_t length);   // car_bodies.rs: into Tequila's log
++static void car_bodies_log(const char* form, ...) {
++    char text[256]; va_list args; va_start(args, form); const int n = std::vsnprintf(text, sizeof text, form, args); va_end(args);
++    if (n > 0) car_bodies_say(text, static_cast<size_t>(n) < sizeof text ? static_cast<size_t>(n) : sizeof text - 1);
++}
++#include "more_models.hpp"
++
++namespace vise::startup {
++
++// Construct on the host's title owner thread at session creation. The host
++// supplies the synchronous state-2 event before job construction, and holds
++// a strong module reference until this call returns. Never queue or retry.
++class Dispatcher final {
++    const DWORD owner_ = GetCurrentThreadId();
++    std::atomic<bool> consumed_{false};
++
++public:
++    enum class Result { wrong_thread, duplicate, unavailable, declined, notified };
++
++    [[nodiscard]] Result before_changeset_jobs(HMODULE retained_core) noexcept {
++        if (GetCurrentThreadId() != owner_) return Result::wrong_thread;
++        if (consumed_.exchange(true)) return Result::duplicate;
++        if (!retained_core) return Result::unavailable;
++        using Notify = int (VISE_CALL*)();
++        const auto notify = reinterpret_cast<Notify>(
++            GetProcAddress(retained_core, "vise_core_notify_phase2_v1"));
++        if (!notify) return Result::unavailable;
++        return notify() == 1 ? Result::notified : Result::declined;
++    }
++};
++}
++// Opt-in Series-X notification experiment. Only observe title timing service
++// calls issued by the synchronous coordinator. No mount, no resolver writes.
++namespace {
++thread_local std::optional<vise::startup::Dispatcher> owner;
++thread_local uintptr_t image = 0;
++// LMB 0.9 converts the title's lock function (+4B40) into a jump to its own
++// version. VISE's mount only accepts the original first bytes. With the spin
++// fix switched off the jump leads back to the original code anyway, so the
++// original bytes go back in, on the owner thread before the title's entry.
++void original_lock(uintptr_t base) {
++    char off[4]{};
++    if (GetEnvironmentVariableA("LARP_TTAS_SPINFIX", off, sizeof off) != 1 || off[0] != '0') return;
++    auto* at = reinterpret_cast<unsigned char*>(base + 0x4b40);
++    constexpr unsigned char want[8] = {0x41,0x57,0x41,0x56,0x56,0x57,0x55,0x53};
++    if (at[0] != 0xe9 || std::memcmp(at + 5, want + 5, 3)) return;
++    DWORD old = 0;
++    if (!VirtualProtect(at, sizeof want, PAGE_EXECUTE_READWRITE, &old)) return;
++    std::memcpy(at, want, sizeof want);
++    VirtualProtect(at, sizeof want, old, &old);
++    FlushInstructionCache(GetCurrentProcess(), at, sizeof want);
++    car_bodies_log("car bodies: the game's own lock is back\n");
++}
++// LMB 0.9's converted game has extra sections behind the original ones, so its
++// header names a larger image. Mods written for 1.0.2.1 compare that number
++// with the original one and stay off (The Contractor, Leonida Outfitters).
++// Every original address is unchanged: the original number goes back into the
++// header in memory, before the title's entry. RCB_KEEP_IMAGE_SIZE=1 leaves it.
++void original_size(uintptr_t base) {
++    char keep[4]{};
++    if (GetEnvironmentVariableA("RCB_KEEP_IMAGE_SIZE", keep, sizeof keep)) return;
++    constexpr DWORD want = 0x0B06D000;
++    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
++    auto& size = nt->OptionalHeader.SizeOfImage;
++    if (nt->FileHeader.TimeDateStamp != 0x6AF783D4 || size <= want) return;
++    DWORD old = 0;
++    if (!VirtualProtect(&size, sizeof size, PAGE_READWRITE, &old)) return;
++    size = want;
++    VirtualProtect(&size, sizeof size, old, &old);
++    car_bodies_log("car bodies: the game's own size is back in its header\n");
++}
++}
++// Not earlier: PandaMart v8 has its own table for the converted game and must see it as it is while it loads.
++extern "C" void vise_title_begin(uintptr_t base) {
++    owner.emplace();
++    image = base;
++    more_models::apply(base);
++    original_lock(base);
++    original_size(base);
++    car_bodies_log("VISE_BRIDGE owner=%lu\n", GetCurrentThreadId());
++}
++extern "C" BOOL WINAPI vise_clock(LARGE_INTEGER* out) {
++    const BOOL ok = QueryPerformanceCounter(out);
++    if (!ok || !image) return ok;
++    const auto error = GetLastError();
++    void* frames[14]{};
++    const auto n = CaptureStackBackTrace(0, 14, frames, nullptr);
++    // Require a contiguous call chain, never just a thread name or state sample.
++    constexpr uintptr_t chain[] = {0x4e4bae4,0x4e4baa9,0x4e4ba89,0x53ec0da,
++                                   0x53ebff6,0x53ebf3a,0x661f0,0x1d109c9};
++    for (unsigned i=0; i+8<=n; ++i) {
++        unsigned j=0;
++        while (j<8) {
++            const uintptr_t rva = reinterpret_cast<uintptr_t>(frames[i+j])-image;
++            if (rva != chain[j] && !(j==5 && rva==0x53ebf66)) break;
++            ++j;
++        }
++        if (j!=8) continue;
++        short state[3]{};
++        SIZE_T bytes=0;
++        if (!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(image+0x71273b0),
++                state,sizeof state,&bytes) || bytes!=sizeof state) break;
++        car_bodies_log("VISE_STATE %d %d %d\n",state[0],state[1],state[2]);
++        if (state[0]!=2 || state[1]!=2 || state[2]!=-1) break;
++        car_bodies_log("VISE_COORDINATOR caller=%llx\n",reinterpret_cast<uintptr_t>(frames[i+5])-image);
++        image=0;
++        HMODULE core=nullptr;
++        if (GetModuleHandleExW(0,L"vise_core.dll",&core)) {
++            const auto result=owner->before_changeset_jobs(core);
++            car_bodies_log("VISE_BRIDGE thread=%lu state=2 status=%d\n",
++                         GetCurrentThreadId(),static_cast<int>(result));
++            FreeLibrary(core);
++        } else car_bodies_log("VISE_BRIDGE core unavailable\n");
++        break;
++    }
++    SetLastError(error);
++    return ok;
++}
+diff --git a/native/crates/tequila-pc/guard/more_models.hpp b/native/crates/tequila-pc/guard/more_models.hpp
+new file mode 100644
+index 0000000..48a58ce
+--- /dev/null
++++ b/native/crates/tequila-pc/guard/more_models.hpp
+@@ -0,0 +1,113 @@
++// More places for car models (Real Car Bodies). The game asks its settings for the size of the
++// "CVehicleModelInfo" pool (350, 327 of them its own) in exactly two places: where the pool is made
++// (5ABBD20) and where the numbers of the model files are laid out (5CA7E40). Both calls become
++// "mov eax, kPlaces". Runs on the title's first thread before its entry point, so before either.
++// 500: the game collects vehicle models in lists of 512 (1DB89E0, on the stack, unchecked), so never go above 512.
++#pragma once
++#include <windows.h>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++namespace more_models {
++constexpr uint32_t kPlaces = 500;
++struct Site { uintptr_t hash, call; };                       // "mov r8d, CC6D84E1" and the call after it
++constexpr Site kSites[] = {{0x5abbd2d, 0x5abbd40}, {0x5ca7ebd, 0x5ca7ecc}};
++constexpr uintptr_t kAsk = 0x50cef40;                        // the question itself: (table, size, name, answer if missing)
++
++// Which vehicles go together with a model (what may ride on a car carrier, what a truck pulls): the game keeps
++// that in two maps and copies the answer into a list on the caller's stack, {places, used, model...} with 256
++// or 64 places, and never looks at "places". Its own cars fit; with 100 more the list runs over the return
++// address (crash at F6A075). These two are the same functions, but stop when the list is full.
++struct List { uint32_t places, used, id[1]; };
++struct Pick { uint32_t id; uint8_t hidden, ready, pad[2]; };
++struct Row { uint32_t key, pad[2], count; const Pick* pick; };
++struct Group { signed char mark[16]; Row row[16]; };
++struct Goes { uint32_t groups, pad0; const Group* group; uint32_t pad1, count; const Pick* pick; };
++static_assert(sizeof(Pick) == 8 && sizeof(Row) == 24 && sizeof(Group) == 0x190 && offsetof(Goes, count) == 0x14 && offsetof(Goes, pick) == 0x18);
++using Find = const Goes* (*)(uint32_t);
++inline Find g_find[2];
++
++inline void collect(const Goes* g, const unsigned char* keys, List* out, bool shown_only) {
++    if (!g) return;
++    for (uint32_t i = 0; i < g->count && out->used < out->places; ++i)
++        if (g->pick[i].ready == 1 && !(shown_only && g->pick[i].hidden)) out->id[out->used++] = g->pick[i].id;
++    if (!g->groups) return;
++    for (int k = 0; k < 9; ++k) {
++        uint32_t key;
++        std::memcpy(&key, keys + 8 * k, 4);
++        const uint32_t mask = g->groups - 1;
++        const Row* row = nullptr;
++        for (uint32_t at = (key >> 7) & mask, end = 0; !row && !end; at = (at + 1) & mask) {
++            const auto& t = g->group[at];
++            for (int i = 0; i < 16 && !row; ++i)
++                if (t.mark[i] == static_cast<signed char>(key & 0x7f) && t.row[i].key == key) row = &t.row[i];
++            for (int i = 0; i < 16; ++i) end |= t.mark[i] == -128;
++        }
++        if (!row) continue;
++        for (uint32_t i = 0; i < row->count; ++i) {
++            const auto& p = row->pick[i];
++            if (p.ready != 1 || (shown_only && p.hidden)) continue;
++            bool have = false;
++            for (uint32_t j = 0; j < out->used && !have; ++j) have = !((out->id[j] ^ p.id) & 0x3fffff);
++            if (have) continue;
++            if (out->used >= out->places) return;
++            out->id[out->used++] = p.id;
++        }
++    }
++}
++inline void rides(uint32_t model, const unsigned char* keys, List* out) { collect(g_find[0](model), keys, out, false); }
++inline void pulls(uint32_t model, const unsigned char* keys, List* out, bool shown_only) { collect(g_find[1](model), keys, out, shown_only); }
++struct Collector { uintptr_t at, call, find; const void* mine; };
++inline const Collector kCollectors[2] = {{0x52b2250, 0x52b2266, 0x0f69c70, reinterpret_cast<const void*>(&rides)},
++                                         {0x52b1490, 0x52b14a9, 0x04a0870, reinterpret_cast<const void*>(&pulls)}};
++
++inline bool apply(uintptr_t image) {
++    constexpr unsigned char name[6] = {0x41, 0xb8, 0xe1, 0x84, 0x6d, 0xcc};
++    for (const auto& s : kSites) {                           // both or none
++        unsigned char have[6]{}, call[5]{0xe8};
++        const auto to = static_cast<int32_t>(static_cast<int64_t>(kAsk) - static_cast<int64_t>(s.call + 5));
++        std::memcpy(call + 1, &to, 4);
++        SIZE_T n = 0;
++        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + s.hash), have, 6, &n) || std::memcmp(have, name, 6) ||
++            !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + s.call), have, 5, &n) || std::memcmp(have, call, 5)) {
++            car_bodies_log("car bodies: another game version, room for car models not changed\n");
++            return false;
++        }
++    }
++    constexpr unsigned char begin[16] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28};
++    for (const auto& c : kCollectors) {
++        unsigned char have[16]{}, call[5]{0xe8};
++        const auto to = static_cast<int32_t>(static_cast<int64_t>(c.find) - static_cast<int64_t>(c.call + 5));
++        std::memcpy(call + 1, &to, 4);
++        SIZE_T n = 0;
++        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + c.at), have, 16, &n) || std::memcmp(have, begin, 16) ||
++            !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(image + c.call), have, 5, &n) || std::memcmp(have, call, 5)) {
++            car_bodies_log("car bodies: another game version, room for car models not changed\n");
++            return false;
++        }
++    }
++    const auto put = [](uintptr_t where, const void* bytes, size_t size) {
++        auto* at = reinterpret_cast<void*>(where);
++        DWORD old = 0;
++        if (!VirtualProtect(at, size, PAGE_EXECUTE_READWRITE, &old)) return false;
++        std::memcpy(at, bytes, size);
++        VirtualProtect(at, size, old, &old);
++        FlushInstructionCache(GetCurrentProcess(), at, size);
++        return true;
++    };
++    for (int i = 0; i < 2; ++i) {                            // the lists first: more places are only safe with them
++        const auto& c = kCollectors[i];
++        g_find[i] = reinterpret_cast<Find>(image + c.find);
++        unsigned char jump[12] = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};   // mov rax, mine; jmp rax
++        std::memcpy(jump + 2, &c.mine, 8);
++        if (!put(image + c.at, jump, sizeof jump)) return false;
++    }
++    unsigned char set[5] = {0xb8};
++    std::memcpy(set + 1, &kPlaces, 4);
++    for (const auto& s : kSites)
++        if (!put(image + s.call, set, 5)) return false;
++    car_bodies_log("car bodies: room for %u car models\n", kPlaces);
++    return true;
++}
++}  // namespace more_models
+diff --git a/native/crates/tequila-pc/src/car_bodies.rs b/native/crates/tequila-pc/src/car_bodies.rs
+new file mode 100644
+index 0000000..bf8d45f
+--- /dev/null
++++ b/native/crates/tequila-pc/src/car_bodies.rs
+@@ -0,0 +1,176 @@
++//! Optional start settings for add-on car bodies: `car-bodies\startup.env` beside
++//! `tequila.exe`, or beside the game's own program in `native`. Without that file this program behaves like the plain release.
++//!
++//! Lines are `NAME=value`; `%BIN%` stands for the folder that holds `car-bodies`. Values
++//! that are already set (launcher, `[overrides]` in `lmb.toml`) win.
++use std::os::windows::ffi::OsStrExt;
++use std::path::{Path, PathBuf};
++use std::sync::OnceLock;
++
++/// Our copy of the game's `packs.rpf`, with the cars in it; ends without a nought.
++static ARCHIVE: OnceLock<Vec<u16>> = OnceLock::new();
++
++unsafe extern "system" {
++    fn vise_clock(out: *mut i64) -> i32;
++}
++unsafe extern "C" {
++    fn vise_title_begin(image: usize);
++}
++
++#[unsafe(no_mangle)]
++extern "C" fn car_bodies_say(text: *const u8, length: usize) {
++    // SAFETY: car_bodies.cpp gives its own buffer and how much of it is text.
++    let text = unsafe { std::slice::from_raw_parts(text, length) };
++    tracing::info!("{}", String::from_utf8_lossy(text).trim_end());
++}
++
++fn wanted() -> bool {
++    std::env::var_os("VISE_NOTIFY_ONLY").is_some()
++}
++
++/// The clock the game asks for: ours tells VISE of the moment before the engine makes its jobs for the add-ons.
++pub(crate) fn imports() -> Vec<(&'static str, &'static str, usize)> {
++    if !wanted() {
++        return Vec::new();
++    }
++    vec![("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", vise_clock as *const () as usize)]
++}
++
++/// On the title's own first thread, last before its entry point.
++pub(crate) fn title_begins(base: usize) {
++    if wanted() {
++        // SAFETY: the mapped title, of which nothing has run.
++        unsafe { vise_title_begin(base) };
++    }
++}
++
++/// `tail` is what comes behind the drive of the game's files, cleaned: `\\packs.rpf`.
++pub(crate) fn archive_for(tail: &[u16]) -> Option<&'static [u16]> {
++    let archive = ARCHIVE.get()?;
++    String::from_utf16_lossy(tail).eq_ignore_ascii_case(r"\packs.rpf").then_some(archive)
++}
++
++/// Whether what comes behind `Z:` is the folder of the added cars or in it, however its parts are divided.
++pub(crate) fn is_cars_folder(tail: &[u16]) -> bool {
++    let text = String::from_utf16_lossy(tail);
++    let mut parts = text.split(['\\', '/']).filter(|part| !part.is_empty() && *part != ".");
++    parts.next().is_some_and(|part| part.eq_ignore_ascii_case("settings"))
++        && parts.next().is_some_and(|part| part.eq_ignore_ascii_case("vise_addons"))
++        && !parts.any(|part| part == "..")
++}
++
++/// Whether the engine's `name` (`g:/packs.rpf`) is the archive we give in place of the game's: patches of mods name places in the stock one.
++pub(crate) fn is_ours(name: &str) -> bool {
++    ARCHIVE.get().is_some() && name.replace('\\', "/").trim_start_matches("g:").trim_start_matches("G:").trim_start_matches('/').eq_ignore_ascii_case("packs.rpf")
++}
++
++fn check_archive(game: &Path) -> Result<Option<PathBuf>, String> {
++    let Some(path) = std::env::var_os("VEHICLE_FORGE_STARTUP_ARCHIVE").map(PathBuf::from) else { return Ok(None) };
++    let said = |e: std::io::Error| e.to_string();
++    let ours = path.canonicalize().map_err(said)?;
++    let original = game.join("packs.rpf").canonicalize().map_err(said)?;
++    let (have, first) = (ours.metadata().map_err(said)?, original.metadata().map_err(said)?);
++    if !path.is_absolute() || ours == original || ours.parent() == original.parent() || !have.is_file() || have.len() != first.len() {
++        return Err("our packs.rpf is not a separate copy of the game's".into());
++    }
++    let time = first.modified().map_err(said)?.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
++    if std::env::var("VEHICLE_FORGE_STARTUP_ORIGINAL").is_ok_and(|want| want != format!("{}:{time}", first.len())) {
++        return Err("the game's packs.rpf has changed since the cars were installed".into());
++    }
++    Ok(Some(ours))
++}
++
++/// Reads the settings and takes our archive. What does not fit leaves the cars out, and the game starts without them.
++pub(crate) fn begin(game: &Path) {
++    apply();
++    match check_archive(game) {
++        Ok(None) => {}
++        Ok(Some(ours)) => {
++            let _ = ARCHIVE.set(ours.as_os_str().encode_wide().collect());
++            tracing::info!("car bodies: the game reads {} for its packs.rpf", ours.display());
++        }
++        Err(why) => {
++            tracing::warn!("car bodies: {why}; starting without them");
++            for name in NAMES.iter().filter(|name| name.starts_with("VISE_") || name.starts_with("VEHICLE_FORGE_")) {
++                // SAFETY: as in `apply`.
++                unsafe { std::env::remove_var(name) };
++            }
++        }
++    }
++}
++
++const NAMES: &[&str] = &[
++    "VEHICLE_FORGE_STARTUP_ARCHIVE",
++    "VEHICLE_FORGE_STARTUP_ORIGINAL",
++    "VISE_NOTIFY_ONLY",
++    "VISE_PRIVATE_EARLY_FRAGMENTS",
++    "VISE_PRIVATE_EARLY_INFO",
++    "VISE_PRIVATE_STARTUP_ADDONS",
++    "VISE_VEHICLE_LABELS",
++    "VISE_STARTUP_RESOURCES",
++    "LARP_TTAS_SPINFIX",
++    "LARP_RECOMP_SYNC",
++];
++
++fn pairs(text: &str, bin: &str) -> Vec<(String, String)> {
++    text.trim_start_matches('\u{feff}')
++        .lines()
++        .map(str::trim)
++        .filter(|l| !l.is_empty() && !l.starts_with('#'))
++        .filter_map(|l| l.split_once('='))
++        .map(|(k, v)| (k.trim().to_owned(), v.trim().replace("%BIN%", bin)))
++        .filter(|(k, v)| NAMES.contains(&k.as_str()) && !v.is_empty())
++        .collect()
++}
++
++/// Call before the mods are loaded: they read these.
++fn apply() {
++    let Some(bin) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else {
++        return;
++    };
++    let above = bin.parent().map(Path::to_path_buf);
++    let Some((bin, file, text)) = [Some(bin), above].into_iter().flatten().find_map(|bin| {
++        let file = bin.join("car-bodies").join("startup.env");
++        std::fs::read_to_string(&file).ok().map(|text| (bin, file, text))
++    }) else {
++        return;
++    };
++    let found = pairs(&text, &bin.to_string_lossy());
++    // A missing file of the set would stop the game half way: then leave the cars out.
++    for (name, value) in &found {
++        let is_file = matches!(
++            name.as_str(),
++            "VEHICLE_FORGE_STARTUP_ARCHIVE" | "VISE_VEHICLE_LABELS" | "VISE_STARTUP_RESOURCES"
++        );
++        if is_file && !Path::new(value).is_file() {
++            tracing::warn!("car bodies: {value} is missing, starting without them");
++            return;
++        }
++    }
++    for (name, value) in found {
++        if std::env::var_os(&name).is_none() {
++            // SAFETY: nothing else reads or writes the environment yet; the mods that read it are not loaded.
++            unsafe { std::env::set_var(&name, &value) };
++        }
++    }
++    tracing::info!("car bodies: start settings read from {}", file.display());
++}
++
++#[test]
++fn reads_only_known_names() {
++    let got = pairs("# note\nVISE_NOTIFY_ONLY=1\nPATH=x\nVISE_VEHICLE_LABELS=%BIN%\\a.lang\nLARP_RECOMP_SYNC=\n", "D:\\b");
++    assert_eq!(
++        got,
++        vec![
++            ("VISE_NOTIFY_ONLY".to_owned(), "1".to_owned()),
++            ("VISE_VEHICLE_LABELS".to_owned(), "D:\\b\\a.lang".to_owned())
++        ]
++    );
++}
++
++#[test]
++fn only_the_cars_folder_is_on_z() {
++    let is = |text: &str| is_cars_folder(&text.encode_utf16().collect::<Vec<_>>());
++    assert!(is(r"\settings\vise_addons\sdk_addons\a.zft") && is("/settings/vise_addons") && is(r"\Settings\/vise_addons\"));
++    assert!(!is(r"\settings\settings.xml") && !is(r"\settings\vise_addons\..\x") && !is(r"\settings\vise_addons2\x"));
++}
+diff --git a/native/crates/tequila-pc/src/lib.rs b/native/crates/tequila-pc/src/lib.rs
+index 504c794..42b6621 100644
+--- a/native/crates/tequila-pc/src/lib.rs
++++ b/native/crates/tequila-pc/src/lib.rs
+@@ -19,6 +19,7 @@
+ //! [`title`] names the build all addresses are of; [`d3d`] is what every caller of Direct3D shares.
+ mod achievements;
+ mod advice;
++mod car_bodies;
+ pub mod d3d;
+ pub mod engine;
+ mod impulse;
+diff --git a/native/crates/tequila-pc/src/start.rs b/native/crates/tequila-pc/src/start.rs
+index 3366c1c..29515b1 100644
+--- a/native/crates/tequila-pc/src/start.rs
++++ b/native/crates/tequila-pc/src/start.rs
+@@ -148,7 +148,7 @@ fn game(at: &Folders) -> Result<Game, String> {
+         model: if small { "Xbox Series S" } else { "Xbox Series X" },
+         owned: format!("{owned},{console}").split(|c: char| c == ',' || c.is_whitespace()).map(|id| id.trim().to_owned()).filter(|id| !id.is_empty()).collect(),
+         copies: at.made("images")?,
+-        answers: tequila_input::imports().into_iter().chain(tequila_sound::imports()).collect(),
++        answers: tequila_input::imports().into_iter().chain(tequila_sound::imports()).chain(crate::car_bodies::imports()).collect(),
+         messages: |window, message, wparam, lparam| tequila_input::window_message(window as isize, message, wparam, lparam),
+         stop: tequila_input::shut_down,
+         says: tequila_sound::line,
+@@ -221,6 +221,7 @@ fn set_up() -> Result<Option<usize>, String> {
+     render::begins_again(&places);
+     // (Mods may leave no long stretch of low addresses free.)
+     render::space::reserve_low_addresses_early();
++    crate::car_bodies::begin(&at.game);
+     // (Others' changes go into the program as it is, before ours.)
+     let (vicehook_clients, bbc_clients) = mods::load_mods(own.info.size_of_image, own.info.entry_rva);
+     mods::truekeys::begin(&at.game, own.info.size_of_image);
+@@ -343,6 +344,7 @@ fn set_up() -> Result<Option<usize>, String> {
+         // SAFETY: the program of this build; nothing of it has run.
+         unsafe { mods::title_watch::lookup::stand_aside(base) };
+     }
++    crate::car_bodies::title_begins(base);
+     // (`tequila.exe` waits for this line: apps/larp/src/native.rs.)
+     tracing::info!("everything is in place; the game begins");
+     larp_core::logging::write_behind();
+diff --git a/native/crates/tequila-pc/src/system/files.rs b/native/crates/tequila-pc/src/system/files.rs
+index 54fcc19..54d406a 100644
+--- a/native/crates/tequila-pc/src/system/files.rs
++++ b/native/crates/tequila-pc/src/system/files.rs
+@@ -84,6 +84,8 @@ fn mapped(drives: &[Drive], path: &[u16]) -> Option<Vec<u16>> {
+         return None;
+     }
+     let letter = u8::try_from(*letter).ok()?.to_ascii_lowercase();
++    // (The engine's own name for the player's local storage. Only the folder of the added cars is on it here.)
++    let letter = if letter == b'z' && crate::car_bodies::is_cars_folder(tail) { STORAGE.as_bytes()[0].to_ascii_lowercase() } else { letter };
+     let drive = drives.iter().find(|drive| drive.letter == letter)?;
+     let root = drive.folder.len();
+     let mut out = Vec::with_capacity(root + tail.len() + 2);
+@@ -103,6 +105,11 @@ fn mapped(drives: &[Drive], path: &[u16]) -> Option<Vec<u16>> {
+     if out.len() == root || tail.last().is_some_and(separator) {
+         out.push(SLASH);
+     }
++    if letter == b'g' {
++        if let Some(ours) = crate::car_bodies::archive_for(&out[root..]) {
++            return Some(ours.to_vec());
++        }
++    }
+     Some(out)
+ }
+ 
+@@ -707,7 +714,7 @@ fn opened(path: *const c_char) -> *const GameFile {
+         File::open(&wide, &p.to_string_lossy()).map_err(|why|tracing::warn!("mod content {path}: {why}")).ok()
+     });
+     // (A mod's own copy of a file is read as it is: the patches name places in the stock one.)
+-    let file = match replacement.map_or_else(|| File::open(&there, &path).map(|file| File { overlay: crate::mods::overlays::of(&path), ..file }), Ok) {
++    let file = match replacement.map_or_else(|| File::open(&there, &path).map(|file| File { overlay: if crate::car_bodies::is_ours(&path) { None } else { crate::mods::overlays::of(&path) }, ..file }), Ok) {
+         Ok(file) => file,
+         // (It asks for many that are not there, by names a part of the game may have.)
+         Err(why) => {

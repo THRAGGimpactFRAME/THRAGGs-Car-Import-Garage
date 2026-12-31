@@ -1,0 +1,130 @@
+{
+ "fc628312d5ac9332": {
+  "flip_u": [
+   29
+  ],
+  "car": "cherokee-srt8"
+ },
+ "0a2322a59fe4043e": {
+  "flip_u": [
+   29
+  ],
+  "car": "cherokee-srt8"
+ },
+ "8070adff9ee43efd": {
+  "brake": [
+   79,
+   80,
+   81
+  ],
+  "car": "charger-redeye"
+ },
+ "7ec4be4e41d72703": {
+  "brake": [
+   52,
+   53
+  ],
+  "car": "m2-g87"
+ },
+ "1269aa2825375961": {
+  "brake": [
+   52,
+   53
+  ],
+  "car": "m2-g87"
+ },
+ "c5cb2d428dbe7296": {
+  "brake": [
+   52,
+   53
+  ],
+  "car": "m2-g87"
+ },
+ "4b078f1f772af157": {
+  "brake": [
+   52,
+   53
+  ],
+  "car": "m2-g87"
+ },
+ "a9bba536f2bc5713": {
+  "brake": [
+   27,
+   28,
+   35
+  ],
+  "overlay": [
+   31
+  ],
+  "car": "m240i"
+ },
+ "87dd413124f99e93": {
+  "brake": [
+   27,
+   28,
+   35
+  ],
+  "overlay": [
+   31
+  ],
+  "car": "m240i"
+ },
+ "fc3b5d2fcc42d982": {
+  "brake": [
+   27,
+   28,
+   35
+  ],
+  "overlay": [
+   31
+  ],
+  "car": "m240i"
+ },
+ "f4b33f426d16e097": {
+  "brake": [
+   27,
+   28,
+   35
+  ],
+  "overlay": [
+   31
+  ],
+  "car": "m240i"
+ },
+ "bd08380282819c6b": {
+  "brake": [
+   4
+  ],
+  "car": "m4-wide"
+ },
+ "337abf0ff5ad6625": {
+  "brake": [
+   4
+  ],
+  "car": "m4-wide"
+ },
+ "8471827b033db044": {
+  "brake": [
+   4
+  ],
+  "car": "m4-wide"
+ },
+ "0a4787d1f58578dd": {
+  "brake": [
+   4
+  ],
+  "car": "m4-wide"
+ },
+ "2a24eeee6f0b8705": {
+  "overlay": [
+   3
+  ],
+  "car": "m3-g80"
+ },
+ "acc364a901351e66": {
+  "overlay": [
+   3
+  ],
+  "car": "m3-g80"
+ }
+}

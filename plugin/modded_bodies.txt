@@ -1,0 +1,2 @@
+# cars and bodies, written by the car launcher (format: load_bodies in plugin/modded_bodies.cpp)
+enginesound|on

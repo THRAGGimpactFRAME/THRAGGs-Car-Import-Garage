@@ -1,0 +1,65 @@
+# What the first setup, reading a car file, a build and the way into LMB need (first-setup helper, 29 Dec). Checked: a folder made from exactly this list did all four. Paths from the project root; "x/**" = the folder with everything in it.
+# (P) = take the changed version from tools/installer/firstrun-patch/. The window's own needs (pictures, app.py) are inside launcher/**.
+launcher/**                                           = launcher-new, with firstrun.py
+src/vehicle-forge/compiler/**                         read by steps.py, moving_parts.py, refit.py, laserbeam.py ...
+src/vehicle-forge/studio/**                           reads GTA 5 files
+src/vehicle-forge/research/**                         tolmb.py and the scripts above
+src/vehicle-forge/vehicle_runtime/**                  imported by them
+src/vehicle-forge/tools/vehicle-texture-dictionary.exe  asked for by reference_data.py
+src/vehicle-forge-rims/compiler/**                    builds the cars
+src/vehicle-forge-rims/studio/**                      same
+src/vehicle-forge-rims/research/**                    same
+src/vehicle-forge-rims/vehicle_runtime/**             same
+src/vehicle-forge-rims/tools/vehicle-texture-dictionary.exe  reads the protected game file, packs pictures
+src/vehicle-forge/LICENSE                             GPL-3.0, has to go with it
+src/vehicle-forge-rims/LICENSE                        same
+tools/scripts/addpart.py                              used by kitparts.py
+tools/scripts/bodyonly.py                             build
+tools/scripts/carhost.py                              (P) new: the place where the cars gather
+tools/scripts/closeholes.py                           build
+tools/scripts/forge.py                                (P)
+tools/scripts/gamelivery.py                           (P) build
+tools/scripts/gta5color.py                            reading a car file
+tools/scripts/gta5gloss.py                            reading a car file
+tools/scripts/gta5paint.py                            reading a car file, build
+tools/scripts/holes.py                                build
+tools/scripts/insideglass.py                          build
+tools/scripts/islands.py                              used by livery.py
+tools/scripts/kitparts.py                             build
+tools/scripts/lampauto.py                             build
+tools/scripts/lampbright.py                           build
+tools/scripts/lampfix.py                              build
+tools/scripts/lampskin.py                             build
+tools/scripts/laserbeam.py                            build
+tools/scripts/leftover.py                             used by bodyonly.py
+tools/scripts/lightglass.py                           build
+tools/scripts/livery.py                               build
+tools/scripts/livery_c.py                             build
+tools/scripts/lodread.py                              used by holes.py
+tools/scripts/matroles.py                             list of the plugin
+tools/scripts/newcar.py                               (P) reading a car file
+tools/scripts/outline.py                              used by liveries.py
+tools/scripts/outside.py                              build
+tools/scripts/places.py                               LMB and game folder
+tools/scripts/platefit.py                             build
+tools/scripts/refit.py                                build
+tools/scripts/roofslide.py                            build
+tools/scripts/roundel.py                              used by livery.py
+tools/scripts/roundel_letters.json                    used by roundel.py
+tools/scripts/seatfit.py                              build
+tools/scripts/tolmb.py                                (P) into LMB
+tools/scripts/turnlamps.py                            used by matroles.py
+tools/scratch-rims/build/forge.py                     (P) compile, install, remove, stage
+tools/scratch-rims/build/usecopy.py                   the model's own rims
+tools/scratch-rims/build/addrims.py                   same
+tools/scratch-rims/build/rimfit.py                    same
+tools/scratch-rims/build/rimhub.py                    same
+tools/scratch-rims/rimsizes.txt                       same
+tools/scratch-rims/rimsizes-rear.txt                  same
+build/main091/larp_runtime.dll                        goes into LMB
+build/plugin-final/Release/modded_bodies.asi          goes into LMB
+# plugin/modded_bodies.txt: ship it WITHOUT cars (firstrun.py makes an empty one when it is missing: first comment line + "enginesound|on")
+# Python: tools/python/** or tools/venv/** (3.12) with numpy, pillow, mmh3, zopfli, zstandard, PyOpenGL, PySide6
+# Outside the project, a new PC may lack: Visual C++ runtime (firstrun.py puts Python's own vcruntime140.dll next to the two .exe)
+# Do NOT ship: build/r1/** and build/main/** (old larp.exe, not needed any more), appdata/**, cars/**, downloads/**, tools/scripts/gamelivery.npz (made from game data, made anew by the first build), setup.json, tools/runner-key.txt, *.pyc
+# May be left out, with private paths of this PC in them: every other file of tools/scripts, src/*/tools/gta5/obj, studio/test_*.py
