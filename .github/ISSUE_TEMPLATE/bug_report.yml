@@ -4,15 +4,15 @@ labels: [bug]
 body:
   - type: textarea
     id: what
-    attributes: {label: What happens?, description: What did you do, what did you expect, what came instead? A screenshot helps a lot.}
+    attributes: {label: "What happens?", description: "What did you do, what did you expect, what came instead? A screenshot helps a lot."}
     validations: {required: true}
   - type: dropdown
     id: where
-    attributes: {label: Where?, options: [In the game, In the mod shop, In the launcher, While building or setting up]}
+    attributes: {label: "Where?", options: ["In the game", "In the mod shop", "In the launcher", "While building or setting up"]}
     validations: {required: true}
   - type: input
     id: car
-    attributes: {label: Which car?, description: "The car file, and the GTA VI car it is a variant of. Was it registered?"}
+    attributes: {label: "Which car?", description: "The car file, and the GTA VI car it is a variant of. Was it registered?"}
   - type: input
     id: versions
     attributes: {label: Versions, description: "Game, runner (LMB or Tequila) and other mods", placeholder: "GTA VI 1.0.2.1, LMB 0.9.1"}

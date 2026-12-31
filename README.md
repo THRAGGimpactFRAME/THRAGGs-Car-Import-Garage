@@ -2,7 +2,7 @@
 
 **Put car models from GTA 5 into GTA VI as extra cars, and change them in the game's own mod shops.**
 
-> **Early alpha.** It works and is played with every day, but the car mod still needs polishing. Expect rough edges, make backups, and please tell me what breaks.
+> **Early alpha.** It works in my own game, but the car mod still needs polishing. Expect rough edges, make backups, and please tell me what breaks.
 
 ![A car with its own body and livery in the game](docs/images/01-jeep-trackhawk-street.jpg)
 
