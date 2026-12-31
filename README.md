@@ -50,7 +50,7 @@ To update, press **Check for updates** at the bottom left in the launcher. It ge
 
 There are no game files and no car models here. You need your own game and car files that you are allowed to use.
 
-**Where to get car files:** for example from [LibertyCity.net, GTA 5 vehicles](https://libertycity.net/files/gta-5/vehicles/). Look for a GTA 5 car you like, download the **archive** and drop it on the launcher. Details: [Where to get car files](docs/GUIDE-FIRST-CAR.md#where-to-get-car-files).
+**Where to get car files:** for example from [LibertyCity.net, GTA 5 vehicles](https://libertycity.net/files/gta-5/vehicles/). Press **Get cars from LibertyCity** in the launcher, choose a GTA 5 car in your browser and download the **archive**. The launcher adds the finished file by itself. Details: [Where to get car files](docs/GUIDE-FIRST-CAR.md#where-to-get-car-files).
 
 ## Help wanted
 

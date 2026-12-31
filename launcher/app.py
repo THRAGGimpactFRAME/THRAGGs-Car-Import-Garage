@@ -4,11 +4,11 @@ import datetime, importlib, json, os, re, shutil, subprocess, sys, threading, ti
 from pathlib import Path
 if __name__ == "__main__": sys.dont_write_bytecode = False      # the start file says -B; with ready-made code the window opens a quarter of a second sooner
 sys.path.insert(0, str(Path(__file__).parent))
-from PySide6.QtCore import QByteArray, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
     QAbstractSpinBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QStackedWidget, QVBoxLayout, QWidget, QWidgetAction)
-import areas, buildhooks, checks, colors, edits, extras, fit, gamecars, kinds, progress, removecar, setupwin, share, steps, toolpages, updater
+import areas, arrivals, buildhooks, checks, colors, edits, extras, fit, gamecars, kinds, progress, removecar, setupwin, share, steps, toolpages, updater
 from areaview import AreaWindow
 from dialogs import AddCar, BeforeBuild, Finder, PickCar, RemovedCars, ShareCar, SharedCar, Trouble
 from garage import Garage, TakeOut
@@ -117,11 +117,34 @@ class Window(QMainWindow):
     # ---- the start page: your cars ----
     def start_page(self):
         w = self.home = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(24, 16, 12, 6); v.setSpacing(10); v.addWidget(label("My cars", "h1"))
-        self.banner = Banner(); self.add_button = button("Add a car file", self.add, "main", f"A car for GTA 5 or FiveM (.zip, .rar, .7z, .rpf, .yft) or a car that somebody shared ({SHARED}). You can also drop it on this window, or copy it in Explorer and press Ctrl+V here.", "Ctrl+O"); self.add_button.setMinimumWidth(160); self.banner.add(self.add_button); h = QHBoxLayout(); h.setContentsMargins(0, 0, 12, 0); h.addWidget(self.banner); v.addLayout(h)
+        self.banner = Banner(); self.add_button = button("Add a car file", self.add, "main", f"A car for GTA 5 or FiveM (.zip, .rar, .7z, .rpf, .yft) or a car that somebody shared ({SHARED}). You can also drop it on this window, or copy it in Explorer and press Ctrl+V here.", "Ctrl+O"); self.add_button.setMinimumWidth(160); self.cars_button = button("Get cars from LibertyCity", self.find_cars, "", "Opens the GTA 5 cars on LibertyCity.net in your browser. When your download is finished, the launcher finds it in your download folder and adds it. The models are by other authors; read on the page what each one allows."); self.found_button = button("Add this file", self.take_found); self.stop_button = button("Stop waiting", self.stop_waiting, "flat", "The launcher no longer looks for new files in your download folder."); self.found_button.hide(); self.stop_button.hide(); self.arrivals = self.found = None; self.arrived = []; self.look_timer = QTimer(self, interval=1000, timeout=self.look_downloads); self.banner_text = self.banner.say.text(); self.banner.add(self.add_button, self.cars_button, self.found_button, self.stop_button); h = QHBoxLayout(); h.setContentsMargins(0, 0, 12, 0); h.addWidget(self.banner); v.addLayout(h)
         self.search = QLineEdit(placeholderText="Search my cars"); self.search.setClearButtonEnabled(True); self.search.setFixedWidth(230); self.search.textChanged.connect(self.filter); self.count = label("", "small", False); self.removed_button = button("Removed cars", self.show_removed, "flat", "Cars you removed. They can be brought back for 14 days.")
         h = row(label("Your cars", "h2", False), self.count, None, self.search, self.removed_button); h.setContentsMargins(0, 6, 12, 0); h.setSpacing(12); v.addLayout(h); self.nothing = label("No car has this name.", "dim"); self.nothing.hide(); v.addWidget(self.nothing)
         g = self.list = CarGrid(); g.setItemDelegate(CarTile(g)); g.currentItemChanged.connect(self.picked); g.itemClicked.connect(lambda *_: self.open_view()); g.itemActivated.connect(lambda *_: self.open_view()); g.setContextMenuPolicy(Qt.CustomContextMenu); g.customContextMenuRequested.connect(self.card_menu); v.addWidget(g, 1)
         self.homedrop = label("Drop the car file here", "drop"); self.homedrop.setAlignment(Qt.AlignCenter); self.homedrop.setParent(w); self.homedrop.setAttribute(Qt.WA_TransparentForMouseEvents); self.homedrop.hide(); return w
+    CARS_PAGE = "https://libertycity.net/files/gta-5/vehicles/cars/"
+    def find_cars(self):
+        """the page with GTA 5 cars, in the browser of the user. They choose and download there; the launcher waits for the file (arrivals.py)"""
+        if self.mode != "home": self.show_home()
+        if not self.arrivals: self.arrivals = arrivals.Arrivals(os.environ.get("RCB_DOWNLOADS") or QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or Path.home()/"Downloads")
+        if not QDesktopServices.openUrl(QUrl(self.CARS_PAGE)): self.stop_waiting(); return self.banner.say.setText(f"No browser opened. The address is {self.CARS_PAGE[8:]}")
+        self.waiting_text(); self.stop_button.show(); self.look_timer.start()
+    def waiting_text(self): self.found = None; self.found_button.hide(); self.banner.say.setText("In your browser: choose a car, press Download and take the \"Archive\". When it is finished, the launcher adds it by itself.")
+    def stop_waiting(self): self.look_timer.stop(); self.arrivals = None; self.arrived = []; self.waiting_text(); self.stop_button.hide(); self.banner.say.setText(self.banner_text)
+    def look_downloads(self):
+        """once a second while the launcher waits. A file from LibertyCity is taken at once, any other one after a click"""
+        if not self.arrivals: return
+        for p, kind in self.arrivals.look():
+            if kind == "car": self.arrived.append(p); QApplication.alert(self)
+            elif kind == "maybe": self.found = p; self.found_button.setToolTip(tip(str(p))); self.found_button.show(); self.banner.say.setText(f"New in your downloads: {p.name if len(p.name) < 50 else p.name[:46]+'…'}. Is this your car?"); QApplication.alert(self)
+            else: self.banner.say.setText("That was LibertyCity's installer for GTA 5. It isn't needed here: go back to the car, press Download and take the \"Archive\".")
+        if self.arrived and not self.job and not QApplication.activeModalWidget():
+            p = self.arrived.pop(0)
+            if p.is_file(): self.waiting_text(); self.take_file(str(p))
+        elif self.arrivals and self.arrivals.over(): self.stop_waiting()
+    def take_found(self):
+        if self.job or not self.found: return
+        p = self.found; self.waiting_text(); self.take_file(str(p))
     def card_menu(self, at):
         i = self.list.itemAt(at)
         if not i or self.job: return
@@ -291,7 +314,7 @@ class Window(QMainWindow):
         if hasattr(self, "vb"): [b.setChecked(n == k) for n, b in self.vb.items()]
     def place(self): self.homedrop.setGeometry(self.home.rect().adjusted(24, 24, -24, -24)); self.finder.place(); r = self.view.rect(); self.empty.setGeometry(r.adjusted(24, 24, -24, -24)); self.info.setFixedWidth(min(520, max(r.width()-32, 200))); self.info.setFixedHeight(self.info.heightForWidth(self.info.width())); self.info.move((r.width()-self.info.width())//2, r.height()-self.info.height()-18); self.card.place(); self.drop.setGeometry(r.adjusted(24, 24, -24, -24))
     def resizeEvent(self, e):
-        super().resizeEvent(e); w, h = self.width(), self.height(); self.left.setFixedWidth(196 if w < 1140 else 224 if w < 1700 else 248); self.right.setFixedWidth(372 if w < 1140 else 400 if w < 1700 else 430); self.brand.setStyleSheet("font-size: 13px" if w < 1140 else ""); self.banner.setMaximumHeight(112 if h < 720 else 170); self.banner.setMinimumHeight(112 if h < 720 else 170); self.banner.say.setVisible(h >= 640); self.menu_fit(); self.place()
+        super().resizeEvent(e); w, h = self.width(), self.height(); self.left.setFixedWidth(196 if w < 1140 else 224 if w < 1700 else 248); self.right.setFixedWidth(372 if w < 1140 else 400 if w < 1700 else 430); self.brand.setStyleSheet("font-size: 13px" if w < 1140 else ""); self.banner.setMaximumHeight(112 if h < 720 else 170); self.banner.setMinimumHeight(112 if h < 720 else 170); self.banner.title.setVisible(h >= 720); self.menu_fit(); self.place()
     def menu_fit(self):
         """a low window has less room for the menu: shorter lines, and the count of places goes"""
         h = self.height(); items = len(self.tabs.buttons())+2; tall = 24 if h < 720 else 26 if items*30+230 > h else 29
@@ -1394,7 +1417,7 @@ class Window(QMainWindow):
             for t, i in SETTINGS:
                 if self.tabs.button(i).isEnabled(): out.append((t, f"On the page {BUILTIN[i][0]}", BUILTIN[i][0], 1, lambda i=i: self.open_page(i)))
         out += [("My cars", "Page", "start home garage", 0, self.show_home), ("GTA 6 cars", "Page", "variants lists game original", 0, lambda: self.browse(True)),
-                ("Add a car file", "Command", "import load new", 3, self.add), ("Removed cars", "Command", "restore bring back deleted", 3, self.show_removed),
+                ("Add a car file", "Command", "import load new", 3, self.add), ("Get cars from LibertyCity", "Command", "download find models browser internet website libertycity", 3, self.find_cars), ("Removed cars", "Command", "restore bring back deleted", 3, self.show_removed),
                 ("Full screen", "Command", "f11 window", 3, self.full_screen), ("LMB folder", "Command", "setup settings game", 3, self.set_up), ("Check for updates", "Command", "version new download github", 3, self.update_look)]
         for i in range(self.list.count()):
             x = self.list.item(i); name, _, state = x.text().partition("\n"); out.append((name, state, "car", 2, lambda d=x.data(Qt.UserRole)[0]: self.open_car(d)))

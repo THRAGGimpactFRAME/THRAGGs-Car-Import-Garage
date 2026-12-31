@@ -12,7 +12,7 @@ The cars in the pictures are models by other authors. They are not part of this 
 
 The version number stands at the top left, under the name. **Check for updates** at the bottom left asks GitHub for a newer release.
 
-- The launcher goes online only when you press this button. It asks GitHub alone and sends nothing about your PC or your cars.
+- The launcher itself goes online only when you press this button. It asks GitHub alone and sends nothing about your PC or your cars.
 - It downloads the setup program of the release and compares its SHA-256 with the list of the release. A file that is damaged or was changed is not used.
 - Then the launcher closes, is updated and opens again by itself. Your cars and settings stay.
 - It works for the setup version and the portable version. A copy that you built from the source opens the download page instead.
@@ -32,6 +32,13 @@ The version number stands at the top left, under the name. **Check for updates**
 - When a file can't be used, a plain sentence says why: a locked file, only scripts, only textures, or a plain 3D model (`.fbx`, `.obj`, `.glb` and others).
 
 Ways to add a file: the button "Add a car file", drop it on the window, Ctrl+O, or copy it in Explorer and press Ctrl+V.
+
+**Get cars from LibertyCity:** opens the GTA 5 cars of LibertyCity.net in your own browser. Choose a car there, press Download and take the "Archive". The launcher waits for the file and adds it by itself.
+
+- It looks at the names in your download folder, only after you pressed the button, and until "Stop waiting" or one hour without a new file.
+- A car file from another site works too. Then the launcher asks before it adds the file.
+- If your browser saves somewhere else, drop the file on the window.
+- The launcher doesn't download anything from LibertyCity itself. Their rules allow only downloads that you start yourself.
 
 ## The two lists
 

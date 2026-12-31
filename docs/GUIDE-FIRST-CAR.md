@@ -18,11 +18,11 @@ A normal road car with four wheels is the best first try.
 
 You can use modded car models made for GTA 5. One place with many of them is **[LibertyCity.net, GTA 5 vehicles](https://libertycity.net/files/gta-5/vehicles/)**.
 
-1. Open the section [Cars](https://libertycity.net/files/gta-5/vehicles/cars/) and choose a car.
+1. Press **Get cars from LibertyCity** on the start page of the launcher (from version 0.1.1), or open the section [Cars](https://libertycity.net/files/gta-5/vehicles/cars/) yourself. Choose a car.
 2. Look at **Files inside** on its page. There should be a `.yft` or a `dlc.rpf`. Pages with only `.ytd` files are paint jobs or textures, not cars.
 3. Read the description: who made the model, and what the author allows.
 4. Press **Download** and choose **Archive**, not "Auto-install". Auto-install is meant for GTA 5. The launcher needs the archive itself.
-5. You don't have to unpack it. Drop the `.zip`, `.rar` or `.7z` on the launcher window, as in step 2 below.
+5. When the download is finished, the launcher adds the file by itself. You don't have to unpack it. If nothing happens, drop the `.zip`, `.rar` or `.7z` on the launcher window, as in step 2 below.
 
 "Replace" and "Add-On" files can both be used. Motorbikes, boats, planes and trailers can't.
 

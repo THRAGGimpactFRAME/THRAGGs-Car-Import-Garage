@@ -2,7 +2,12 @@
 
 Changes in **THRAGG's Car Import Garage**. Dates are from the author's work notes.
 
-## Early alpha, 31 December 2026
+## Early alpha 0.1.1, 31 December 2026
+
+- New button **Get cars from LibertyCity**: choose and download a car in your browser, and the launcher adds the finished file by itself.
+- In a small window, the text and buttons at the top of the start page are no longer cut off.
+
+## Early alpha 0.1.0, 31 December 2026
 
 First public version, as source, setup program and portable zip (release 0.1.0). The launcher shows its version and can update itself from the releases on GitHub. **The car mod still needs polishing.** It was built and tested on one PC, with GTA VI 1.0.2.1.
 
