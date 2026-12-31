@@ -45,7 +45,6 @@ tools/scripts/platefit.py                             build
 tools/scripts/refit.py                                build
 tools/scripts/roofslide.py                            build
 tools/scripts/roundel.py                              used by livery.py
-tools/scripts/roundel_letters.json                    used by roundel.py
 tools/scripts/seatfit.py                              build
 tools/scripts/tolmb.py                                (P) into LMB
 tools/scripts/turnlamps.py                            used by matroles.py

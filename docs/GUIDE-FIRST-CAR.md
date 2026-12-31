@@ -1,6 +1,6 @@
 # Guide: your first car
 
-**THRAGG's Car Import Garage**, from a GTA 5 car file to driving it in GTA VI. You need a finished setup first: [SETUP.md](../SETUP.md).
+**THRAGG's Car Import Garage**, from a GTA 5 car file to driving it in GTA VI. First get the launcher: the setup program or the portable zip from [Releases](https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage/releases), or build it yourself with [SETUP.md](../SETUP.md).
 
 **This is an early alpha.** Make a backup of your LMB folder, saves included, before you start.
 
@@ -16,7 +16,7 @@ A normal road car with four wheels is the best first try.
 
 ## 1. Start the launcher
 
-1. Start `Car Launcher.cmd`. The window says "3D Car Import Launcher".
+1. Start "3D Car Import Launcher" (built from the source: `Car Launcher.cmd`). The window says "3D Car Import Launcher".
 2. The first time, "Set up" opens. Choose the folder with `larp-launcher.exe` in it.
 3. Confirm that this is your own copy of the game, and press "Set up". The launcher reads your game once. This takes a few minutes.
 

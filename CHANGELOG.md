@@ -4,7 +4,7 @@ Changes in **THRAGG's Car Import Garage**. Dates are from the author's work note
 
 ## Early alpha, 31 December 2026
 
-First public version, source code only. **The car mod still needs polishing.** It was built and tested on one PC, with GTA VI 1.0.2.1.
+First public version, as source, setup program and portable zip (release 0.1.0). **The car mod still needs polishing.** It was built and tested on one PC, with GTA VI 1.0.2.1.
 
 ### In the game
 

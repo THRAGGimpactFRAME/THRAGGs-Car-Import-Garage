@@ -19,11 +19,17 @@ The game's own cars stay as they are. A new car is a variant of a GTA VI car, ch
 | ![Laser headlights](docs/images/07-laser-headlights-night.jpg) | ![Own rims](docs/images/02-urus-own-rims.jpg) |
 | ![Launcher: structure](docs/images/11-launcher-doors-and-parts.jpg) | ![Launcher: livery maker](docs/images/12-launcher-livery-maker.jpg) |
 
+## Download
+
+**[Get the newest version here](https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage/releases)**, as a setup program or as a portable zip. Both contain the launcher and the mod. Then read [Your first car](docs/GUIDE-FIRST-CAR.md).
+
+The files are not signed, so Windows will probably warn you. Each release lists the SHA-256 checksums of its files, and the source of everything is here. No car models are included.
+
 ## Documentation
 
 | Read this | For |
 |---|---|
-| [Setup](SETUP.md) | From nothing to a car in the game: what to fetch, build and start |
+| [Building it yourself](SETUP.md) | From the source to a car in the game: what to fetch, build and start |
 | [Your first car](docs/GUIDE-FIRST-CAR.md) | The launcher step by step |
 | [In the mod shop](docs/GUIDE-MOD-SHOP.md) | How to use the new pages in the game |
 | [Everything in the game mod](docs/FEATURES-GAME.md) | All pages and features |
@@ -38,9 +44,9 @@ The game's own cars stay as they are. A new car is a variant of a GTA VI car, ch
 - Windows 10 or 11, 64-bit, a processor with AVX2
 - GTA VI, version **1.0.2.1** only. The plugin compares the game first and switches off what does not fit
 - LarpMoreBetter (LMB) **0.9.1** with VISE. Optional: Tequila **1.1.0** with an engine you build yourself
-- To build: Python 3.12, Git for Windows, Rust, Visual Studio with C++ and CMake
+- Only to build it yourself: Python 3.12, Git for Windows, Rust, Visual Studio with C++ and CMake
 
-This is **source code only**. There are no game files, no car models and no ready-made programs in it. You need your own game and car files that you are allowed to use.
+There are no game files and no car models here. You need your own game and car files that you are allowed to use.
 
 ## Help wanted
 

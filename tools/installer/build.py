@@ -57,6 +57,7 @@ def wanted(o):
         want |= {r for r in tree(f"{v}/tools") if r.count("/") == 3 and r.endswith(".py")} | {f"{v}/tools/vehicle-texture-dictionary.exe"} | {f"{v}/{n}" for n in ("LICENSE", "AUTHORS.md", "CREDITS.md", "THIRD_PARTY_NOTICES.md", "compatibility.json")}
     more = reached(sorted({r for r in want if r.endswith(".py") and r.startswith("launcher/")} | {f"tools/scripts/{n}.py" for n in ("carhost", "forge", "tolmb", "gamelivery", "newcar", "places")} | {f"tools/scratch-rims/build/{n}" for n in ("forge.py", "usecopy.py", "addrims.py", "rimfit.py", "rimhub.py")}))
     want |= {r for r in more if re.match(r"tools/(scripts|scratch-rims/build)/", r)} | {"tools/logs/paint-items.txt", "build/main091/larp_runtime.dll", "build/plugin-final/Release/modded_bodies.asi"} | {f"tools/scratch-rims/{f.name}" for f in (ROOT/"tools/scratch-rims").glob("rimsizes*.txt")}
+    want -= {"tools/scripts/roundel_letters.json"}      # letter shapes of a car maker's logo: not ours to pass on; only the author's own cars ask for them
     want -= {"tools/scripts/gamelivery.npz"}            # measured on a car of the game: every PC makes its own from its own game
     files = {r: project(r) for r in sorted(want)}; gone = [r for r, f in files.items() if not f]
     if gone: raise SystemExit("missing in the project: "+", ".join(gone))
@@ -163,7 +164,7 @@ def reader(to):
 def licenses(app, o):
     to = app/"licenses"; to.mkdir(); lmb = ROOT/"src/lmb-0.9.1"; forge = ROOT/FORGES[0]
     def one(name, *files): (to/name).write_text("\n\n".join(Path(f).read_text(encoding="utf-8", errors="replace") for f in files), encoding="utf-8")
-    one("Vehicle Forge (GPL-3.0).txt", forge/"LICENSE"); one("Vehicle Forge - notices of others.txt", *(forge/n for n in ("AUTHORS.md", "CREDITS.md", "THIRD_PARTY_NOTICES.md"))); one("LarpMoreBetter (GPL-3.0).txt", lmb/"LICENSE"); one("LarpMoreBetter - credits.txt", lmb/"CREDITS.md"); one("VISE (MIT).txt", ROOT/"src/vise/LICENSE"); one("OpenRage (MIT).txt", forge/"compiler/OpenRage-LICENSE.txt"); one("Python.txt", BASE/"LICENSE.txt")
+    one("Vehicle Forge (GPL-3.0).txt", forge/"LICENSE"); one("Vehicle Forge - notices of others.txt", *(forge/n for n in ("AUTHORS.md", "CREDITS.md", "THIRD_PARTY_NOTICES.md"))); one("LarpMoreBetter (GPL-3.0).txt", lmb/"LICENSE"); one("LarpMoreBetter - credits.txt", lmb/"CREDITS.md"); one("VISE (MIT).txt", ROOT/"src/vise/LICENSE"); one("Vise Forge (MIT).txt", ROOT/"src/vise-forge/LICENSE"); one("OpenRage (MIT).txt", forge/"compiler/OpenRage-LICENSE.txt"); one("Python.txt", BASE/"LICENSE.txt")
     for f in sorted((lmb/"third-party").rglob("*")):
         if f.is_file() and re.match(r"(licen[sc]e|copying|notice)", f.name, re.I): one("LarpMoreBetter - part - "+"-".join(f.relative_to(lmb/"third-party").with_suffix("").parts)+".txt", f)
     for pack in ("numpy", "pillow", "pyopengl", "mmh3", "zopfli"):
@@ -182,7 +183,7 @@ def crates(to, lock):
         if not files and p.get("source"): none.add(p["name"])
         for f in files: texts.setdefault(re.sub(r"\s+\n", "\n", f.read_text(encoding="utf-8", errors="replace").strip()), set()).add(f"{p['name']} {p['version']}")
     to.write_text("\n\n".join("="*78+"\n"+", ".join(sorted(v))+"\n"+"="*78+"\n"+k for k, v in texts.items())+("\n\nWithout a text of their own, see crates.io: "+", ".join(sorted(none)) if none else ""), encoding="utf-8")
-ABOUT = """3D Car Import Launcher: about the source
+ABOUT = """3D Car Import Launcher (THRAGG's Car Import Garage, early alpha): about the source
 
 This program is a collection of several programs. Their licenses are in the folder "licenses".
 
@@ -191,17 +192,20 @@ GPL-3.0: you may get, change and pass on the source.
   with our changes. The source of vehicle-texture-dictionary.exe is in compiler/texture_dictionary, the source of
   fastmesh.dll in compiler/native. Vehicle Forge uses code of SixNG (GPL-3.0).
 - The launcher (folder launcher) and its scripts (folder tools) work together with Vehicle Forge and are here as source.
-- build/main091/larp_runtime.dll: LarpMoreBetter 0.9.1 with our changes. The complete changed source belongs to this
-  program: you get it at the place where you got the setup program.
-- build/plugin-final/Release/modded_bodies.asi: our plugin for LarpMoreBetter. Its source is at the same place.
+- build/main091/larp_runtime.dll: LarpMoreBetter 0.9.1 with our changes. Its source is the
+  version 0.9.1 at https://github.com/larp-more-better/larp-more-better with patches/lmb-0.9.1.patch of our source page.
+- build/plugin-final/Release/modded_bodies.asi: our plugin for LarpMoreBetter. Its source is in the
+  folder "plugin" of our source page. A few tables of colors in it are short stand-ins there.
 
-MIT: VISE, OpenRage (meshlets).
+Our source page: https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage
+
+MIT: VISE, Vise Forge, OpenRage (meshlets).
 LGPL-3.0: Qt 6 and PySide6 (folder tools/python/Lib/site-packages/PySide6), unchanged files of the Qt Company.
   You may replace these files with your own build of the same version. Source: https://download.qt.io and https://code.qt.io
 Others: Python (PSF license; a file sitecustomize was added so that it only uses its own folder), NumPy, Pillow, PyOpenGL, mmh3,
   zopfli, and the Rust parts named in "licenses".
 @READER@
-Not in here: files of GTA 6. The launcher reads what it needs from your own game on your own PC.
+Not in here: files of GTA 6. Some short lists of names and numbers (cars, paint colors) are. The launcher reads what it needs from your own game on your own PC.
 In our own program files the name of the folder on the developer's PC was overwritten with a neutral one of the same
 length. Nothing else was changed after they were built.
 """
@@ -242,6 +246,31 @@ def needed(app, o):
         if l.endswith("/**") and l.startswith("src/"): bad |= {t for t in tree(l[:-3]) if t.endswith((".py", ".json", ".dll", ".exe")) and t not in have and not gta5(t)}      # every program part of the folder
     return sorted(bad)
 
+PORTABLE = """3D Car Import Launcher, portable version (THRAGG's Car Import Garage, early alpha)
+
+1. Unpack the whole zip into a normal folder you can write to. Not into a cloud folder, not into the game's folder.
+2. Start "3D Car Import Launcher.exe" in it.
+3. Choose your LMB 0.9.1 folder when it asks. Make a backup of that folder first, saves included.
+
+Everything stays in this folder: cars, settings, builds. It needs about 2 GB of free space for a build.
+The mod itself (modded_bodies.asi) comes along and is put into LMB when you build a car.
+To remove it: first take your cars out of the game in the launcher, then delete the folder.
+New version: unpack it into a new folder, then copy over "cars", "appdata", "downloads", "setup.json", "tools/runner-key.txt"
+and "plugin/modded_bodies.txt". The setup program does this by itself.
+
+Guides, source, bug reports: https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage
+"""
+def portable(app, out, version):
+    """the same files as in the setup program, as a zip: unpack and start"""
+    import pack
+    to = out/f"3D-Car-Import-Launcher-Portable-{version}.zip"; top = pack.NAME; to.unlink(missing_ok=True)
+    with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.writestr(f"{top}/READ ME FIRST.txt", PORTABLE.replace("\n", "\r\n"))
+        for d in pack.DIRS: z.writestr(zipfile.ZipInfo(f"{top}/{d}/", (2026, 12, 31, 0, 0, 0)), b"")
+        for f in sorted(app.rglob("*")):
+            if f.is_file(): z.write(f, f"{top}/{f.relative_to(app).as_posix()}")
+    return f"{to.stat().st_size/1e6:.1f} MB: {to}"
+
 def main():
     a = argparse.ArgumentParser(); a.add_argument("out", nargs="?", default=str(HERE/"out")); a.add_argument("--version", default="1.0.0"); a.add_argument("--reader", choices=("old", "new", "none")); a.add_argument("--without-gta5-reader", dest="without", action="store_true"); a.add_argument("--with-rim-pictures", action="store_true"); a.add_argument("--with-engines", action="store_true"); a.add_argument("--no-setup", action="store_true")
     global WHICH
@@ -272,4 +301,5 @@ def main():
         exe = pack.setup(app, out, o.version, say); bad = scan.program(exe); [print("  REFUSED", *b) for b in bad]
         if bad: exe.unlink(); raise SystemExit("The setup program was refused.")
         say(f"{exe.stat().st_size/1e6:.1f} MB: {exe}")
+        say("portable:", portable(app, out, o.version))
 if __name__ == "__main__": main()

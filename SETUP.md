@@ -1,4 +1,6 @@
-# Setup: from nothing to a car in the game
+# Setup: from the source to a car in the game
+
+**You only want to use it?** Take the setup program or the portable zip from [Releases](https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage/releases) and go on with [Your first car](docs/GUIDE-FIRST-CAR.md). This page is for building everything yourself.
 
 `<project>` is this folder, `<LMB folder>` is the one with `larp-launcher.exe` in it. Put the project into a normal folder, not into a cloud folder and not behind a link: Vehicle Forge refuses those. Commands are for Git Bash, started in `<project>`.
 

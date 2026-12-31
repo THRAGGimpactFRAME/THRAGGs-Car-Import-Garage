@@ -201,7 +201,7 @@ The launcher knows only LMB. For Tequila see [SETUP.md, part 7](../SETUP.md#7-te
 
 ## Installer
 
-`tools/installer/` packs the launcher into one setup program with an uninstaller. It is a tool for developers. No finished setup program is included here. It was tested on the author's PC only, not on a PC without Python.
+`tools/installer/` packs the launcher into one setup program with an uninstaller. It also makes the portable zip. Finished files are under [Releases](https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage/releases). They were tested on the author's PC only, not on a PC without Python.
 
 ## What it can't do
 
