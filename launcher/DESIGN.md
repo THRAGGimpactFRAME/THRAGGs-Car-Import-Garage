@@ -1,4 +1,4 @@
-# 3D Car Import Launcher: design (2026-12-25, new window 30 Dec)
+# THRAGG's Car Import Garage, the launcher: design (2026-12-25, new window 30 Dec)
 
 A desktop program (Python, PySide6 Essentials + PyOpenGL + numpy + Pillow, all already in `tools/venv`; nothing new may be installed) that turns a GTA V / FiveM car file into a variant of a GTA VI car: load a file, pick the GTA VI car, check it in 3D, remove or recolor parts, fit the wheels, put liveries on it, build, install.
 

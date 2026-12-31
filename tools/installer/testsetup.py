@@ -27,6 +27,10 @@ def which(d):
 D = W/"Autos für GTA (neu)"; c, t = run(e1, D); ok("install into a folder with spaces and an umlaut", c == 0 and there(D) == f1 and (D/"cars").is_dir() and not (D/".setup").exists(), f"{c} {t}")
 user(D); (D/"launcher/__pycache__").mkdir(); (D/"launcher/__pycache__/app.pyc").write_bytes(b"c"); c, t = run(e2, D); ok("update keeps the user's files, old program files are gone", c == 0 and which(D) == "2", f"{c} {t} {which(D)}")
 c, t = run(e2, D); ok("the same version again", c == 0 and which(D) == "2", t)
+# the update button of the launcher
+UP = ["/UPDATE", "/NOREGISTRY", "/NOSTART"]; d = W/"up date"; run(e1, d); user(d); c, t = run(e2, d, sw=UP); ok("/UPDATE brings the new version", c == 0 and which(d) == "2", f"{c} {t} {which(d)}")
+d = W/"up2"; run(e1, d); user(d); (d/"tools/run.exe").write_bytes(bytes.fromhex(ping)); USED = subprocess.Popen([str(d/"tools/run.exe"), "-n", "5", "127.0.0.1"], stdout=subprocess.DEVNULL); t0 = time.time(); c, t = run(e2, d, sw=UP); took = time.time()-t0; USED.wait(); (d/"tools/run.exe").unlink(); ok(f"/UPDATE waits until the launcher is closed ({took:.0f} s)", c == 0 and took > 2 and which(d) == "2", f"{c} {t} {which(d)}")
+d = W/"up3"; d.mkdir(); (d/"mine.txt").write_text("x"); c, t = run(e2, d, sw=UP); ok("/UPDATE touches no other folder", c == 3 and [x.name for x in d.iterdir()] == ["mine.txt"], t)
 # power cuts
 def fresh1(d): shutil.rmtree(d, ignore_errors=True); run(e1, d); user(d)
 for place, steps in (("unpack", range(0, 9)), ("swap", [*range(0, 26), 900, 901])):
@@ -52,7 +56,7 @@ c, t = run(e2, d); ok("the launcher is open: refused", c == 3 and "launcher is o
 for name, to, say in (("Program Files", r"C:\Program Files\Cars", "protects"), ("Windows", r"C:\Windows\Cars", "protects"), ("network", r"\\server\share\x", "network"), ("no drive", "Cars", "drive"), ("LMB folder", W/"lmb/mods", "LMB"), ("too long", "C:\\"+"a"*170, "too long"), ("odd letter", W/"a%b", "characters")):
     if name == "LMB folder": (W/"lmb").mkdir(); (W/"lmb/larp.exe").write_bytes(b"")
     c, t = run(e1, to); ok(f"folder refused: {name}", c == 3 and say in t, f"{c} {t}")
-d = W/"full"; d.mkdir(); (d/"mine.txt").write_text("x"); c, t = run(e1, d); ok("a folder with other things gets a new one inside", c == 0 and (d/pack.NAME/"launcher/app.py").is_file() and [x.name for x in d.iterdir()].__len__() == 2, t)
+d = W/"full"; d.mkdir(); (d/"mine.txt").write_text("x"); c, t = run(e1, d); ok("a folder with other things gets a new one inside", c == 0 and (d/pack.FOLDER/"launcher/app.py").is_file() and [x.name for x in d.iterdir()].__len__() == 2, t)
 r = subprocess.run(f'"{e1}" /S /NOREGISTRY /NOSHORTCUTS /D={W/"no quotes here"}', capture_output=True, env=ENV); ok("/D= without quotation marks", (W/"no quotes here/launcher/app.py").is_file())
 # damaged
 b = bytearray(e1.read_bytes()); (W/"short.exe").write_bytes(b[:-5000]); c, t = run(W/"short.exe", W/"x1"); ok("cut-off download", c == 3 and "download it again" in t, t); b[len(b)-4000] ^= 1; (W/"flip.exe").write_bytes(b); c, t = run(W/"flip.exe", W/"x2"); ok("one wrong bit", c == 3 and "download it again" in t and not (W/"x2").exists(), f"{c} {t}")

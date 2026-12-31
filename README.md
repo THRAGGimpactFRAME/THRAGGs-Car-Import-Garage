@@ -8,7 +8,7 @@
 
 The project has two parts:
 
-- **3D Car Import Launcher** (`launcher/`): a Windows program. Load a GTA 5 car file (`.yft`, also inside `.rpf`, `.zip`, `.rar`, `.7z`), check it in 3D, choose parts, colors, wheels and liveries, build it and put it into the game.
+- **The launcher** (`launcher/`): a Windows program. Load a GTA 5 car file (`.yft`, also inside `.rpf`, `.zip`, `.rar`, `.7z`), check it in 3D, choose parts, colors, wheels and liveries, build it and put it into the game.
 - **Modded Bodies** (`plugin/`): a C++ plugin for the running game. It adds the new pages to the mod shop and makes lamps, doors, glass, rims, damage and colors of the new cars work.
 
 The game's own cars stay as they are. A new car is a variant of a GTA VI car, chosen on the page "Variants" in the mod shop.
@@ -24,6 +24,8 @@ The game's own cars stay as they are. A new car is a variant of a GTA VI car, ch
 **[Get the newest version here](https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage/releases)**, as a setup program or as a portable zip. Both contain the launcher and the mod. Then read [Your first car](docs/GUIDE-FIRST-CAR.md).
 
 The files are not signed, so Windows will probably warn you. Each release lists the SHA-256 checksums of its files, and the source of everything is here. No car models are included.
+
+To update, press **Check for updates** at the bottom left in the launcher. It gets the new version from this page, compares its SHA-256 and keeps your cars and settings. The launcher goes online only when you press that button.
 
 ## Documentation
 

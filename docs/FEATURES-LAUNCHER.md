@@ -1,12 +1,21 @@
 # What the launcher does
 
-**THRAGG's Car Import Garage** has a Windows program. Its window says "3D Car Import Launcher". It turns a GTA 5 or FiveM car file into a car for GTA VI, shows it in 3D, lets you change it, builds it and puts it into the game. Step by step: [GUIDE-FIRST-CAR.md](GUIDE-FIRST-CAR.md).
+**THRAGG's Car Import Garage** has a Windows program, the launcher. It turns a GTA 5 or FiveM car file into a car for GTA VI, shows it in 3D, lets you change it, builds it and puts it into the game. Step by step: [GUIDE-FIRST-CAR.md](GUIDE-FIRST-CAR.md).
 
 **Status: early alpha.** It was used on one PC only.
 
 ![The start page](images/10-launcher-my-cars.jpg)
 
 The cars in the pictures are models by other authors. They are not part of this project.
+
+## Updates
+
+The version number stands at the top left, under the name. **Check for updates** at the bottom left asks GitHub for a newer release.
+
+- The launcher goes online only when you press this button. It asks GitHub alone and sends nothing about your PC or your cars.
+- It downloads the setup program of the release and compares its SHA-256 with the list of the release. A file that is damaged or was changed is not used.
+- Then the launcher closes, is updated and opens again by itself. Your cars and settings stay.
+- It works for the setup version and the portable version. A copy that you built from the source opens the download page instead.
 
 ## Files it reads
 

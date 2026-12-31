@@ -135,7 +135,7 @@ def python(to):
             r = f.relative_to(BASE/"Lib").as_posix(); src = f
             if r.split("/")[0] in STDLIB_OUT or re.search("(^|/)(__pycache__|tests?)/", r): continue
             c = Path(tmp)/"x.pyc"; py_compile.compile(str(src), str(c), dfile=r, doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH); i = zipfile.ZipInfo(r+"c", (2026, 1, 1, 0, 0, 0)); z.writestr(i, c.read_bytes())
-        own = "# 3D Car Import Launcher: nothing from another Python on this PC\nimport os, site, sys\nown = os.path.normcase(os.path.abspath(sys.prefix))+os.sep\nsys.path[:] = [p for p in sys.path if (os.path.normcase(os.path.abspath(p))+os.sep).startswith(own)]\nsite.ENABLE_USER_SITE = False\n"
+        own = "# THRAGG's Car Import Garage: nothing from another Python on this PC\nimport os, site, sys\nown = os.path.normcase(os.path.abspath(sys.prefix))+os.sep\nsys.path[:] = [p for p in sys.path if (os.path.normcase(os.path.abspath(p))+os.sep).startswith(own)]\nsite.ENABLE_USER_SITE = False\n"
         src = Path(tmp)/"sitecustomize.py"; src.write_text(own, encoding="utf-8"); c = Path(tmp)/"x.pyc"; py_compile.compile(str(src), str(c), dfile="sitecustomize.py", doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH); z.writestr(zipfile.ZipInfo("sitecustomize.pyc", (2026, 1, 1, 0, 0, 0)), c.read_bytes())
     lib = to/"Lib/site-packages"
     for pack, out in SITE_OUT.items():
@@ -183,7 +183,7 @@ def crates(to, lock):
         if not files and p.get("source"): none.add(p["name"])
         for f in files: texts.setdefault(re.sub(r"\s+\n", "\n", f.read_text(encoding="utf-8", errors="replace").strip()), set()).add(f"{p['name']} {p['version']}")
     to.write_text("\n\n".join("="*78+"\n"+", ".join(sorted(v))+"\n"+"="*78+"\n"+k for k, v in texts.items())+("\n\nWithout a text of their own, see crates.io: "+", ".join(sorted(none)) if none else ""), encoding="utf-8")
-ABOUT = """3D Car Import Launcher (THRAGG's Car Import Garage, early alpha): about the source
+ABOUT = """THRAGG's Car Import Garage (early alpha): about the source
 
 This program is a collection of several programs. Their licenses are in the folder "licenses".
 
@@ -246,25 +246,26 @@ def needed(app, o):
         if l.endswith("/**") and l.startswith("src/"): bad |= {t for t in tree(l[:-3]) if t.endswith((".py", ".json", ".dll", ".exe")) and t not in have and not gta5(t)}      # every program part of the folder
     return sorted(bad)
 
-PORTABLE = """3D Car Import Launcher, portable version (THRAGG's Car Import Garage, early alpha)
+PORTABLE = """THRAGG's Car Import Garage (early alpha), portable version
 
 1. Unpack the whole zip into a normal folder you can write to. Not into a cloud folder, not into the game's folder.
-2. Start "3D Car Import Launcher.exe" in it.
+2. Start "THRAGGs Car Import Garage.exe" in it.
 3. Choose your LMB 0.9.1 folder when it asks. Make a backup of that folder first, saves included.
 
 Everything stays in this folder: cars, settings, builds. It needs about 2 GB of free space for a build.
 The mod itself (modded_bodies.asi) comes along and is put into LMB when you build a car.
 To remove it: first take your cars out of the game in the launcher, then delete the folder.
-New version: unpack it into a new folder, then copy over "cars", "appdata", "downloads", "setup.json", "tools/runner-key.txt"
-and "plugin/modded_bodies.txt". The setup program does this by itself.
+New version: press "Check for updates" at the bottom left in the launcher. Your cars and settings stay.
 
 Guides, source, bug reports: https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage
 """
 def portable(app, out, version):
     """the same files as in the setup program, as a zip: unpack and start"""
     import pack
-    to = out/f"3D-Car-Import-Launcher-Portable-{version}.zip"; top = pack.NAME; to.unlink(missing_ok=True)
+    to = out/f"THRAGGs-Car-Import-Garage-Portable-{version}.zip"; top = pack.FOLDER; to.unlink(missing_ok=True)
+    names = [f.relative_to(app).as_posix() for f in app.rglob("*") if f.is_file() and f.relative_to(app).as_posix() not in pack.ONCE]; mine = "tools\\installed-files.txt"      # the list that a setup leaves: with it the update button works here too
     with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.writestr(f"{top}/tools/installed-files.txt", f"version\t{version}\n"+"".join(f"file\t{n}\n" for n in sorted(names))+f"file\t{mine}\n")
         z.writestr(f"{top}/READ ME FIRST.txt", PORTABLE.replace("\n", "\r\n"))
         for d in pack.DIRS: z.writestr(zipfile.ZipInfo(f"{top}/{d}/", (2026, 12, 31, 0, 0, 0)), b"")
         for f in sorted(app.rglob("*")):
@@ -272,7 +273,7 @@ def portable(app, out, version):
     return f"{to.stat().st_size/1e6:.1f} MB: {to}"
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("out", nargs="?", default=str(HERE/"out")); a.add_argument("--version", default="1.0.0"); a.add_argument("--reader", choices=("old", "new", "none")); a.add_argument("--without-gta5-reader", dest="without", action="store_true"); a.add_argument("--with-rim-pictures", action="store_true"); a.add_argument("--with-engines", action="store_true"); a.add_argument("--no-setup", action="store_true")
+    a = argparse.ArgumentParser(); a.add_argument("out", nargs="?", default=str(HERE/"out")); a.add_argument("--version", default=re.search(r'"([\d.]+)"', project("launcher/version.py").read_text(encoding="utf-8"))[1]); a.add_argument("--reader", choices=("old", "new", "none")); a.add_argument("--without-gta5-reader", dest="without", action="store_true"); a.add_argument("--with-rim-pictures", action="store_true"); a.add_argument("--with-engines", action="store_true"); a.add_argument("--no-setup", action="store_true")
     global WHICH
     o = a.parse_args(); m = re.search(r'^READER = "(old|new)"$', project(FORGES[1]+"/studio/gta5_convert.py").read_text(encoding="utf-8"), re.M); WHICH = o.reader or ("new" if m and (o.without or m[1] == "new") else "none" if o.without else "old")
     if WHICH == "new" and not (m and project(FORGES[1]+"/studio/gta5_reader.py")): raise SystemExit("the project has no reader of its own (gta5_reader.py)")
@@ -281,6 +282,7 @@ def main():
         if any(app.iterdir()) and not (app/"ABOUT-THE-SOURCE.txt").is_file() and not (app/"launcher/app.py").is_file(): raise SystemExit(f"{app} is something else: choose another folder")
         shutil.rmtree(app)
     app.mkdir(parents=True); files = wanted(o); say(len(files), "files of the project; reader for GTA 5 files:", WHICH)
+    files["launcher/version.py"] = f'VERSION = "{o.version}"\n'.encode()
     for r, f in files.items():
         to = app/r; to.parent.mkdir(parents=True, exist_ok=True); d = f if isinstance(f, bytes) else f.read_bytes()
         if r.endswith(".py"): d = clean_text(r, d.decode("utf-8-sig")).encode("utf-8")

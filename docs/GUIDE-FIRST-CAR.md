@@ -16,7 +16,7 @@ A normal road car with four wheels is the best first try.
 
 ## 1. Start the launcher
 
-1. Start "3D Car Import Launcher" (built from the source: `Car Launcher.cmd`). The window says "3D Car Import Launcher".
+1. Start "THRAGG's Car Import Garage" (portable version: `THRAGGs Car Import Garage.exe`, built from the source: `Car Launcher.cmd`).
 2. The first time, "Set up" opens. Choose the folder with `larp-launcher.exe` in it.
 3. Confirm that this is your own copy of the game, and press "Set up". The launcher reads your game once. This takes a few minutes.
 

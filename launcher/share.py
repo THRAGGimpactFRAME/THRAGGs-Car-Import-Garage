@@ -15,7 +15,7 @@ MOST_FILE, MOST_TOTAL, MOST_FILES, MOST_DIR = 400*MB, 500*MB, 210, 128 << 10    
 NAMES = re.compile(r"manifest\.json|vehicle\.glb|import\.vehicle|settings\.json|launcher\.json|liveries\.json|thumb\.png|livery/p[0-9]{1,3}(_areas)?\.png")
 def limit(name): return 300*MB if name == "vehicle.glb" else 40*MB if name.endswith(".png") else 64 << 10 if name == "manifest.json" else 8*MB
 PIXELS, THUMB_PIXELS = 40_000_000, 16_000_000
-BAD, NOT_OURS = "This car file is damaged or was changed by hand, so it can't be used.", "This is not a car file of the 3D Car Import Launcher."
+BAD, NOT_OURS = "This car file is damaged or was changed by hand, so it can't be used.", "This is not a car file of THRAGG's Car Import Garage."
 BROKEN = (ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, ZeroDivisionError, RecursionError, EOFError, NotImplementedError, struct.error, zlib.error, zipfile.BadZipFile, zipfile.LargeZipFile, Image.DecompressionBombError)
 PATHLIKE = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]|[\\/]Users[\\/]|\\\\", re.I)
 
@@ -394,7 +394,7 @@ def label_of(z):
         by[i.filename.lower()] = i
     need("manifest.json" in by, NOT_OURS); m = parse(member(z, by["manifest.json"], limit("manifest.json")), limit("manifest.json"), 8)
     need(isinstance(m, dict) and m.get("format") == FORMAT, NOT_OURS); v = whole(m["version"], 1)
-    need(v <= VERSION, "This car was shared with a newer 3D Car Import Launcher. Update your launcher, then try again.")
+    need(v <= VERSION, "This car was shared with a newer version of THRAGG's Car Import Garage. Update your launcher, then try again.")
     need(all(NAMES.fullmatch(i.orig_filename) for i in infos), "This car file holds something that doesn't belong in a car, so it won't be used.")
     listed = {}
     for f in arr(m["files"], MOST_FILES):

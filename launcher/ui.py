@@ -5,7 +5,7 @@ from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, S
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient
 from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSizePolicy, QSlider, QStyle, QStyledItemDelegate, QStyleOptionButton, QVBoxLayout, QWidget
 import steps
-APP = "3D Car Import Launcher"      # the name everywhere in the windows; the shared car files keep generator="Car Launcher" (share.py)
+APP = "THRAGG's Car Import Garage"      # the name everywhere in the windows; the shared car files keep generator="Car Launcher" (share.py)
 STAGE = "Early alpha"; TITLE = f"{APP} ({STAGE})"      # in the title bar and under the name in the menu
 ACCENT, GOOD, UNSURE, MISSING = "#e2552f", "#6fc48a", "#f0b45a", "#8b8e96"
 # one place for the colors of the window: a calm dark blue-gray, our orange as the one strong color

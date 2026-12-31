@@ -1,8 +1,9 @@
 // setup.cpp: one source, two programs (made by pack.py).
 //   setup program (with the packed files at its end): installs or updates the launcher. No admin rights, no code from outside, only Windows' own functions.
-//   "3D Car Import Launcher.exe" (compiled with STARTER, stands in the installed folder): starts the launcher; with /uninstall it removes it.
+//   "THRAGGs Car Import Garage.exe" (compiled with STARTER, stands in the installed folder): starts the launcher; with /uninstall it removes it.
 // Never a half new program: everything is unpacked into <folder>\.setup\new and checked first; then whole folders change places by renaming. .setup\journal.txt says how far that is,
 // so that the setup program or the start of the launcher finishes it after a stop or a power cut.
+// /UPDATE (from the button in the launcher): waits until the launcher in /D= is closed, installs without a window and starts the launcher again; only a failure shows a message.
 // Switches: /S silent, /D=<folder>, /NOSHORTCUTS, /NOREGISTRY, /DRYRUN (only says what shortcuts and registry would get), /NOSTART; with /uninstall also /DELETECARS and /TAKEOUT
 #define UNICODE
 #define _UNICODE
@@ -35,9 +36,10 @@
 using std::wstring; using std::string; using std::vector;
 typedef unsigned long long u64;
 
-static const wchar_t* NAME = L"3D Car Import Launcher";
-static const wchar_t* EXE = L"3D Car Import Launcher.exe";
-static const wchar_t* KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\3DCarImportLauncher";
+static const wchar_t* NAME = L"THRAGG's Car Import Garage";
+static const wchar_t* FOLDERNAME = L"THRAGGs Car Import Garage";      // without the apostrophe: folders and the program
+static const wchar_t* EXE = L"THRAGGs Car Import Garage.exe";
+static const wchar_t* KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\THRAGGsCarImportGarage";
 static const wchar_t* APPID = L"RealCarBodies.CarLauncher";     // the same as in launcher/app.py, so that the window and a pinned icon belong together
 static const wchar_t* LIST = L"tools\\installed-files.txt";
 static const u64 LATER = 2ull << 30;                            // what the first setup of the launcher needs
@@ -112,7 +114,7 @@ static wstring openIn(const wstring& dir) {
     CloseHandle(s); return found;
 }
 static void closedOrStop(const wstring& dir) { for (int k = 0; ; k++) { if (openIn(dir).empty()) return; if (k == 6) throw Stop{ L"The launcher is open. Close it first, then try again." }; Sleep(250); } }
-static HANDLE only() { HANDLE m = CreateMutexW(0, FALSE, L"Local\\3DCarImportLauncher.Setup"); if (m && GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(m); return 0; } return m; }
+static HANDLE only() { HANDLE m = CreateMutexW(0, FALSE, L"Local\\THRAGGsCarImportGarage.Setup"); if (m && GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(m); return 0; } return m; }
 
 // ---------- the exchange of the folders ----------
 #ifdef TESTING
@@ -218,11 +220,11 @@ static wstring tidyPath(wstring p) {
 // the folder that is really used: a folder with other things in it gets a new one inside. Throws a sentence when it does not work
 static wstring goodFolder(const wstring& typed) {
     wstring raw = back(typed); while (!raw.empty() && (iswspace(raw[0]) || raw[0] == L'"')) raw.erase(0, 1);
-    if (raw.rfind(L"\\\\", 0) == 0) throw Stop{ L"A folder on the network does not work. Choose a folder on this PC." }; if (raw.size() < 3 || !iswalpha(raw[0]) || raw[1] != L':' || raw[2] != L'\\') throw Stop{ L"Choose a folder with its drive, such as D:\\" + wstring(NAME) + L"." };
+    if (raw.rfind(L"\\\\", 0) == 0) throw Stop{ L"A folder on the network does not work. Choose a folder on this PC." }; if (raw.size() < 3 || !iswalpha(raw[0]) || raw[1] != L':' || raw[2] != L'\\') throw Stop{ L"Choose a folder with its drive, such as D:\\" + wstring(FOLDERNAME) + L"." };
     wstring d = tidyPath(raw); if (!goodDisk(drive(d))) throw Stop{ GetDriveTypeW(drive(d).c_str()) == DRIVE_FIXED ? L"This disk is not formatted with NTFS. The launcher needs an NTFS disk." : L"Choose a folder on a disk that is built into this PC." };
-    bool mine = ours(d) || kept(d); if (!mine && isDir(d) && (d.size() == 3 || !emptyDir(d))) { wstring n = d + (d.back() == L'\\' ? L"" : L"\\") + NAME; if (isDir(n) && !emptyDir(n) && !ours(n) && !kept(n)) throw Stop{ L"There is already another folder " + n + L". Choose an empty folder." }; d = n; mine = ours(d) || kept(d); }
+    bool mine = ours(d) || kept(d); if (!mine && isDir(d) && (d.size() == 3 || !emptyDir(d))) { wstring n = d + (d.back() == L'\\' ? L"" : L"\\") + FOLDERNAME; if (isDir(n) && !emptyDir(n) && !ours(n) && !kept(n)) throw Stop{ L"There is already another folder " + n + L". Choose an empty folder." }; d = n; mine = ours(d) || kept(d); }
     if (isFile(d)) throw Stop{ L"This is a file. Choose a folder." };
-    for (auto k : { L"ProgramFiles", L"ProgramFiles(x86)", L"ProgramW6432", L"SystemRoot", L"ProgramData" }) { wstring e = env(k); if (!e.empty() && under(d, e)) throw Stop{ L"Windows protects this folder, and the launcher has to write into its own. Choose another one, such as " + drive(d) + NAME + L"." }; }
+    for (auto k : { L"ProgramFiles", L"ProgramFiles(x86)", L"ProgramW6432", L"SystemRoot", L"ProgramData" }) { wstring e = env(k); if (!e.empty() && under(d, e)) throw Stop{ L"Windows protects this folder, and the launcher has to write into its own. Choose another one, such as " + drive(d) + FOLDERNAME + L"." }; }
     for (auto k : { L"OneDrive", L"OneDriveConsumer", L"OneDriveCommercial" }) { wstring e = env(k); if (!e.empty() && under(d, e)) throw Stop{ L"This folder belongs to OneDrive, which would upload all your cars. Choose another one." }; }
     for (wstring p = d; p.size() > 3; p = parent(p)) if (isFile(p + L"\\larp.exe") || isFile(p + L"\\larp_runtime.dll") || isFile(p + L"\\packs.rpf")) throw Stop{ L"This is the folder of LMB or of the game. The launcher needs a folder of its own." };
     for (wstring p = d; p.size() > 3; p = parent(p)) { DWORD a = GetFileAttributesW(lng(p).c_str()); if (a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_REPARSE_POINT) throw Stop{ L"This folder is only a link, or it belongs to a cloud drive. Choose a normal folder." }; }
@@ -239,8 +241,8 @@ static wstring regText(const wchar_t* name) { wchar_t b[4096]; DWORD n = sizeof 
 static wstring firstChoice() {
     wstring was = regText(L"InstallLocation"); if (!was.empty() && ours(was)) return was; vector<std::pair<u64, wstring>> v;
     for (wchar_t c = L'A'; c <= L'Z'; c++) { wstring r = wstring(1, c) + L":\\"; if (goodDisk(r)) v.push_back({ room(r), r }); } std::sort(v.rbegin(), v.rend());
-    for (auto& x : v) try { return goodFolder(x.second + NAME); } catch (Stop&) {}
-    return env(L"LOCALAPPDATA") + L"\\Programs\\" + NAME;
+    for (auto& x : v) try { return goodFolder(x.second + FOLDERNAME); } catch (Stop&) {}
+    return env(L"LOCALAPPDATA") + L"\\Programs\\" + FOLDERNAME;
 }
 
 // ---------- shortcuts and the entry in Windows' list of apps ----------
@@ -427,7 +429,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM a, LPARAM b) {
 }
 static void makeWindow(Page first, bool shown) {
     W.shown = shown; Gdiplus::GdiplusStartupInput gi; Gdiplus::GdiplusStartup(&W.gdi, &gi, 0); INITCOMMONCONTROLSEX ic = { sizeof ic, ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES }; InitCommonControlsEx(&ic); HINSTANCE i = GetModuleHandleW(0);
-    WNDCLASSEXW k = { sizeof k }; k.lpfnWndProc = proc; k.hInstance = i; k.hIcon = LoadIconW(i, MAKEINTRESOURCEW(1)); k.hIconSm = k.hIcon; k.hCursor = LoadCursorW(0, IDC_ARROW); k.lpszClassName = L"3DCarImportLauncherSetup"; RegisterClassExW(&k); W.dpi = shown ? GetDpiForSystem() : 96; DWORD st = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+    WNDCLASSEXW k = { sizeof k }; k.lpfnWndProc = proc; k.hInstance = i; k.hIcon = LoadIconW(i, MAKEINTRESOURCEW(1)); k.hIconSm = k.hIcon; k.hCursor = LoadCursorW(0, IDC_ARROW); k.lpszClassName = L"THRAGGsCarImportGarageSetup"; RegisterClassExW(&k); W.dpi = shown ? GetDpiForSystem() : 96; DWORD st = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     RECT r = { 0, 0, W.px(WIDE), W.px(HIGH) }; AdjustWindowRectExForDpi(&r, st, FALSE, 0, W.dpi); int w = r.right - r.left, h = r.bottom - r.top; RECT a; SystemParametersInfoW(SPI_GETWORKAREA, 0, &a, 0); W.h = CreateWindowExW(0, k.lpszClassName, W.removing ? (L"Remove " + wstring(NAME)).c_str() : (wstring(NAME) + L" Setup").c_str(), st, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, 0, 0, i, 0);
     BOOL dark = TRUE; DwmSetWindowAttribute(W.h, 20, &dark, sizeof dark); auto mk = [&](int id, const wchar_t* cls, DWORD s) { W.c[id] = CreateWindowExW(0, cls, L"", WS_CHILD | s, 0, 0, 10, 10, W.h, (HMENU)(INT_PTR)id, i, 0); };
     for (int id : { TITLE, BODY, STEP }) mk(id, L"STATIC", SS_NOPREFIX); mk(PATHBOX, L"EDIT", ES_AUTOHSCROLL | WS_TABSTOP); mk(CHANGE, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP); SetWindowTextW(W.c[CHANGE], L"Change…"); mk(SPACE, L"STATIC", SS_NOPREFIX); mk(CHECK1, L"BUTTON", BS_AUTOCHECKBOX | WS_TABSTOP); mk(NOTE, L"STATIC", SS_NOPREFIX); mk(CHECK2, L"BUTTON", BS_AUTOCHECKBOX | WS_TABSTOP); mk(NO, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP); mk(YES, L"BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP);
@@ -474,7 +476,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         if (remove) {
             if (!ours(here)) throw Stop{ L"There is no launcher in " + here + L"." };
             if (under(self(), here) && !o.dry) {      // a program can't delete itself: a copy in the folder for temporary files does the work
-                wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); wstring d = wstring(t) + L"3D Car Import Launcher remove"; mkdirs(d); wstring c = d + L"\\remove-" + std::to_wstring(GetCurrentProcessId()) + L".exe"; WIN32_FIND_DATAW f; HANDLE q = FindFirstFileW((d + L"\\remove-*.exe").c_str(), &f); if (q != INVALID_HANDLE_VALUE) { do DeleteFileW((d + L"\\" + f.cFileName).c_str()); while (FindNextFileW(q, &f)); FindClose(q); }
+                wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); wstring d = wstring(t) + L"THRAGGs Car Import Garage remove"; mkdirs(d); wstring c = d + L"\\remove-" + std::to_wstring(GetCurrentProcessId()) + L".exe"; WIN32_FIND_DATAW f; HANDLE q = FindFirstFileW((d + L"\\remove-*.exe").c_str(), &f); if (q != INVALID_HANDLE_VALUE) { do DeleteFileW((d + L"\\" + f.cFileName).c_str()); while (FindNextFileW(q, &f)); FindClose(q); }
                 if (!CopyFileW(self().c_str(), c.c_str(), FALSE)) throw Stop{ L"The uninstaller can't be started: " + reason(GetLastError()) }; wstring l = L"\"" + c + L"\" /uninstall \"/D=" + here + L"\""; for (auto& x : has) if (x != L"/uninstall" && x.rfind(L"/d=", 0) != 0) l += L" " + (x.find(L' ') == wstring::npos ? x : L"\"" + x + L"\"");
                 STARTUPINFOW si = { sizeof si }; PROCESS_INFORMATION p; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); si.hStdError = GetStdHandle(STD_ERROR_HANDLE); if (!CreateProcessW(c.c_str(), &l[0], 0, 0, TRUE, 0, 0, d.c_str(), &si, &p)) throw Stop{ L"The uninstaller can't be started: " + reason(GetLastError()) }; AllowSetForegroundWindow(p.dwProcessId); return 0;      // not waited for: this program stands in the folder that goes
             }
@@ -493,6 +495,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
 #ifdef TESTING
         if (!pics.empty()) { pictures(pics); return 0; }
 #endif
+        if (has.count(L"/update")) {
+            wstring d = tidyPath(W.dir); o.shortcuts = false;      // the shortcuts stay as they are: the program keeps its name
+            try { if (!ours(d)) throw Stop{ L"There is no launcher in " + d + L"." }; for (int k = 0; k < 360 && !openIn(d).empty(); k++) Sleep(250); install(*W.pack, d, o, [](double, const wstring&) { return true; }); }
+            catch (Stop& s) { box(L"The update did not work. " + s.text); if (!has.count(L"/nostart") && !exists(d + L"\\.setup") && openIn(d).empty()) try { startLauncher(d); } catch (Stop&) {} return 3; }
+            if (!has.count(L"/nostart")) startLauncher(d); return 0;
+        }
         if (o.silent) { wstring d = goodFolder(W.dir); if (low(d) != low(tidyPath(W.dir))) say(L"goes into " + d); wstring was; install(*W.pack, d, o, [&](double, const wstring& t) { if (t != was) say(was = t); return true; }); return 0; }
         return window(FOLDER);
 #endif

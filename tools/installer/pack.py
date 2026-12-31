@@ -3,7 +3,7 @@ Stream: all files one after the other, cut into blocks. Behind the blocks the li
 import ctypes, hashlib, os, struct, subprocess, sys
 from ctypes import wintypes
 from pathlib import Path
-HERE = Path(__file__).resolve().parent; NAME = "3D Car Import Launcher"; EXE = NAME+".exe"; MAGIC = b"3DCILPK1"; BLOCK = 48 << 20
+HERE = Path(__file__).resolve().parent; NAME = "THRAGG's Car Import Garage"; FOLDER = "THRAGGs Car Import Garage"; EXE = FOLDER+".exe"; MAGIC = b"3DCILPK1"; BLOCK = 48 << 20
 UNITS = ("launcher", "licenses", "gta5-reader", "src", "build/main091", "build/plugin-final", "tools/python", "tools/scripts", "tools/scratch-rims", "tools/logs/paint-items.txt", "ABOUT-THE-SOURCE.txt", EXE)      # what an update changes as a whole; all else in the folder belongs to the user
 ONCE = ("plugin/modded_bodies.txt",); DIRS = ("cars", "downloads", "appdata/Local", "appdata/Roaming", "tools/logs/launch", "build/laser", "backups")
 _c = ctypes.WinDLL("cabinet", use_last_error=True); LZMS = 5
@@ -49,7 +49,7 @@ def compile_exe(work, to, version, starter, testing=False):
 
 def setup(app, out, version, say=print, testing=False, blocks=None):
     """-> the setup program. blocks: [] is filled, or used again (tests: the same files under another setup.cpp)"""
-    exe = out/("3D-Car-Import-Launcher-Setup.exe" if not testing else "test-setup.exe"); work = out/"work"; compile_exe(work/"starter", app/EXE, version, True, testing); compile_exe(work/"setup", exe, version, False, testing); say("the two programs:", (app/EXE).stat().st_size >> 10, "and", exe.stat().st_size >> 10, "KB")
+    exe = out/("THRAGGs-Car-Import-Garage-Setup.exe" if not testing else "test-setup.exe"); work = out/"work"; compile_exe(work/"starter", app/EXE, version, True, testing); compile_exe(work/"setup", exe, version, False, testing); say("the two programs:", (app/EXE).stat().st_size >> 10, "and", exe.stat().st_size >> 10, "KB")
     files = [f for f in app.rglob("*") if f.is_file()]; name = lambda f: f.relative_to(app).as_posix(); kind = {".py": 0, ".txt": 1, ".json": 1, ".md": 1, ".pyc": 2, ".zip": 3, ".pyd": 5, ".dll": 6, ".exe": 6}; files.sort(key=lambda f: (kind.get(f.suffix.lower(), 4), name(f)))
     alone = [name(f) for f in files if name(f) not in ONCE and not any(name(f) == u or name(f).startswith(u+"/") for u in UNITS)]
     if alone: raise SystemExit("belongs to no unit (UNITS in pack.py): "+", ".join(alone[:9]))

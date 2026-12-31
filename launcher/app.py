@@ -4,17 +4,18 @@ import datetime, importlib, json, os, re, shutil, subprocess, sys, threading, ti
 from pathlib import Path
 if __name__ == "__main__": sys.dont_write_bytecode = False      # the start file says -B; with ready-made code the window opens a quarter of a second sooner
 sys.path.insert(0, str(Path(__file__).parent))
-from PySide6.QtCore import QByteArray, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
     QAbstractSpinBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QStackedWidget, QVBoxLayout, QWidget, QWidgetAction)
-import areas, buildhooks, checks, colors, edits, extras, fit, gamecars, kinds, progress, removecar, setupwin, share, steps, toolpages
+import areas, buildhooks, checks, colors, edits, extras, fit, gamecars, kinds, progress, removecar, setupwin, share, steps, toolpages, updater
 from areaview import AreaWindow
 from dialogs import AddCar, BeforeBuild, Finder, PickCar, RemovedCars, ShareCar, SharedCar, Trouble
 from garage import Garage, TakeOut
 from history import TYPED, History, print_of
 from pick import PickPage
 from steps import CARS, ROOT, Problem
+from version import VERSION
 from ui import APP, STAGE, TITLE, GOOD, GLYPHS, MISSING, STYLE, UNSURE, Banner, CarGrid, CarTile, Float, ViewBar, Latest, Mark, MenuItem, Note, Slide, StepRow, Task, button, emptied, glyph_icon, grid, inner, label, memory, remember, row, spoken_node, tip, turn_icon, what_next
 from view3d import CarView
 HERE = Path(__file__).parent
@@ -102,7 +103,7 @@ class Window(QMainWindow):
     # ---- left: the menu ----
     def side(self):
         w = self.left = QFrame(); w.setObjectName("side"); w.setFixedWidth(224); v = QVBoxLayout(w); v.setContentsMargins(0, 12, 0, 10); v.setSpacing(3)
-        h = QHBoxLayout(); h.setContentsMargins(14, 0, 8, 6); h.setSpacing(10); h.addWidget(Mark(34)); self.brand = label("3D Car Import\nLauncher", "brand", False); b = QVBoxLayout(); b.setSpacing(1); b.addWidget(self.brand); b.addWidget(label(STAGE, "stage", False)); h.addLayout(b, 1); v.addLayout(h)
+        h = QHBoxLayout(); h.setContentsMargins(14, 0, 8, 6); h.setSpacing(10); h.addWidget(Mark(34)); self.brand = label("THRAGG's Car\nImport Garage", "brand", False); b = QVBoxLayout(); b.setSpacing(1); b.addWidget(self.brand); b.addWidget(label(f"{STAGE} {VERSION}", "stage", False)); h.addLayout(b, 1); v.addLayout(h)
         self.search_button = button("Search          Ctrl+K", self.open_finder, "search", "Finds pages, settings and your cars."); self.search_button.setIcon(glyph_icon("search", "#a6a8b3")); h = QHBoxLayout(); h.setContentsMargins(10, 0, 10, 6); h.addWidget(self.search_button); v.addLayout(h)
         self.mine_button = MenuItem("My cars", "home", self.show_home, "The cars you added."); self.game_button = MenuItem("GTA 6 cars", "car", lambda: self.browse(True), "All cars of the game in lists. Each one has its own Variants list with your models.\nKey: Ctrl+G"); v.addWidget(self.mine_button); v.addWidget(self.game_button)
         s = self.pagebox = QScrollArea(); s.setWidgetResizable(True); s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); s.setFocusPolicy(Qt.NoFocus); q, b = inner(1); s.viewport().setObjectName("inner"); self.carname = label("", "carname", False); b.addWidget(self.carname); self.tabs = QButtonGroup(self)
@@ -111,7 +112,7 @@ class Window(QMainWindow):
             m = MenuItem(name, icon, lambda i=i: self.go(i), f"Key: Ctrl+{i+1}" if i < 5 else ""); self.tabs.addButton(m, i); b.addWidget(m)
         b.addStretch(); s.setWidget(q); v.addWidget(s, 1); self.garage.lists.hide(); v.addWidget(self.garage.lists, 1)
         foot = QWidget(); f = QVBoxLayout(foot); f.setContentsMargins(12, 4, 12, 0); f.setSpacing(5); self.places = label("", "small"); f.addWidget(self.places); self.room_button = button("What can I take out?", self.choose_out, "", "Shows every model that is in the game now."); f.addWidget(self.room_button)
-        self.lmb_button = button("LMB folder", lambda: self.set_up(), "flat", "Which LMB your cars go into."); self.full_button = button("Full screen", self.full_screen, "flat", "The window over the whole screen, and back.", "F11"); f.addLayout(row(self.lmb_button, None, self.full_button)); v.addWidget(foot); return w
+        self.lmb_button = button("LMB folder", lambda: self.set_up(), "flat", "Which LMB your cars go into."); self.full_button = button("Full screen", self.full_screen, "flat", "The window over the whole screen, and back.", "F11"); f.addLayout(row(self.lmb_button, None, self.full_button)); self.update_button = button("Check for updates", self.update_look, "flat", f"You have version {VERSION}. Asks GitHub for a newer one. The launcher goes online only when you press this."); f.addLayout(row(self.update_button, None)); v.addWidget(foot); return w
 
     # ---- the start page: your cars ----
     def start_page(self):
@@ -674,7 +675,7 @@ class Window(QMainWindow):
     def cancel(self):
         if self.job and self.job.cancel(): self.cancel_button.setEnabled(False); self.status.setText("Stopping…")
     def lock(self, on):
-        for w in (self.right, self.main, self.out_button, self.list, self.add_button, self.undo_button, self.redo_button, self.room_button, self.lmb_button, self.removed_button): w.setEnabled(not on)
+        for w in (self.right, self.main, self.out_button, self.list, self.add_button, self.undo_button, self.redo_button, self.room_button, self.lmb_button, self.removed_button, self.update_button): w.setEnabled(not on)
         self.garage.lock(on)
         if not on: self.buttons()
         self.build_progress()
@@ -1206,6 +1207,23 @@ class Window(QMainWindow):
         return ok or self.set_up()
     def setup_state(self):
         ok = setupwin.ready(); self.lmb_button.setText("LMB folder" if ok else "Finish the setup"); self.lmb_button.setObjectName("flat" if ok else "main"); self.lmb_button.setStyle(self.lmb_button.style())
+    def tell(self, text):
+        w = QMessageBox(QMessageBox.NoIcon, APP, text, QMessageBox.Ok, self); w.exec()
+    def update_look(self):
+        """the button "Check for updates": is there a newer version on GitHub?"""
+        if self.job: return
+        def found(new):
+            self.hint("Ready.")
+            if not new: return self.tell(f"You have the newest version ({VERSION}).")
+            if not updater.can():
+                if self.question(f"Version {new['version']} is out. This copy was made from the source, so it can't update itself.", "Open the download page"): QDesktopServices.openUrl(QUrl(new["page"]))
+                return
+            if self.question(f"Version {new['version']} is out. You have {VERSION}.\n\nThe download is {max(new['size']/1e6, 1):.0f} MB. After it the launcher closes and opens again by itself, that takes up to a minute. Your cars and settings stay.", "Update now", "Not now"): self.start(lambda say: updater.download(new, say), self.update_go, "update")
+        self.start(updater.newest, found, "update look")
+    def update_go(self, exe):
+        try: updater.begin(exe)
+        except Problem as e: return self.trouble(str(e))
+        self.status.setText("The launcher opens again in a moment…"); self.close()
     def first_look(self):
         """right after the start"""
         self.setup_state(); self.set_up() if not setupwin.ready() else None
@@ -1270,7 +1288,7 @@ class Window(QMainWindow):
         target = Path(f if f.lower().endswith(SHARED) else f+SHARED); was = target.exists(); remember("shared", str(target.parent))
         def done(path):
             self.hint("The car file is saved.")
-            self.card.say("The car file is saved", f"Give it to somebody with the {APP}. They add it with \"Add a car file\", or drop it on the window.", "", [button("Show the file", lambda: self.reveal(path)), button("Close", self.card.hide)])
+            self.card.say("The car file is saved", f"Give it to somebody with {APP}. They add it with \"Add a car file\", or drop it on the window.", "", [button("Show the file", lambda: self.reveal(path)), button("Close", self.card.hide)])
         def undone(): target.unlink(missing_ok=True) if not was else None
         self.start(lambda say: share.export(car, doc, target, author, lic, say), done, "share", undone)
     def reveal(self, path): subprocess.Popen(["explorer", "/select,", str(path)])
@@ -1377,7 +1395,7 @@ class Window(QMainWindow):
                 if self.tabs.button(i).isEnabled(): out.append((t, f"On the page {BUILTIN[i][0]}", BUILTIN[i][0], 1, lambda i=i: self.open_page(i)))
         out += [("My cars", "Page", "start home garage", 0, self.show_home), ("GTA 6 cars", "Page", "variants lists game original", 0, lambda: self.browse(True)),
                 ("Add a car file", "Command", "import load new", 3, self.add), ("Removed cars", "Command", "restore bring back deleted", 3, self.show_removed),
-                ("Full screen", "Command", "f11 window", 3, self.full_screen), ("LMB folder", "Command", "setup settings game", 3, self.set_up)]
+                ("Full screen", "Command", "f11 window", 3, self.full_screen), ("LMB folder", "Command", "setup settings game", 3, self.set_up), ("Check for updates", "Command", "version new download github", 3, self.update_look)]
         for i in range(self.list.count()):
             x = self.list.item(i); name, _, state = x.text().partition("\n"); out.append((name, state, "car", 2, lambda d=x.data(Qt.UserRole)[0]: self.open_car(d)))
         return out
@@ -1454,5 +1472,5 @@ if __name__ == "__main__":
     if sys.platform == "win32": import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RealCarBodies.CarLauncher")   # its own icon in the taskbar
     if "--shot" in sys.argv: shot(sys.argv[2:]); os._exit(0)
     if not only_one(): os._exit(0)
-    keep_errors()
+    keep_errors(); threading.Thread(target=updater.tidy, daemon=True).start()      # the setup program of the last update
     w = Window(); g = memory().get("window"); w.restoreGeometry(QByteArray.fromHex(g.encode())) if g else None; w.show(); QTimer.singleShot(0, w.open_last); QTimer.singleShot(300, w.first_look); sys.exit(app.exec())
