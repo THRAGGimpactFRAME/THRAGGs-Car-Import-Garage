@@ -20,7 +20,7 @@ FRONT = ("low_beam_left", "low_beam_right", "daytime_left", "daytime_right", "li
 TAIL = ("tail_left", "tail_right", "light_rear")
 BRAKE = ("brake_left", "brake_right", "brake_middle")
 BACK = ("reverse_left", "reverse_right")
-SHOW = [("all", "All on"), ("brake", "Braking"), ("back", "Reversing"), ("left", "Turn left"), ("right", "Turn right"), ("one", "Only the chosen lamp")]
+SHOW = [("all", "All on"), ("high", "High beam, with the laser"), ("brake", "Braking"), ("back", "Reversing"), ("left", "Turn left"), ("right", "Turn right"), ("one", "Only the chosen lamp")]
 CHOSEN = (.1, .95, 1.)
 AMBER, DIM_RED, RED, WHITE, PLATE = (.5, .24, 0.), (.33, 0., 0.), (.55, .01, .01), (1., 1., 1.), (.85, .9, 1.)      # colored ones below full: the view adds white on top, full red would look pink
 
@@ -96,9 +96,9 @@ class Lights(ToolPage):
     def fill(self):
         was, self.quiet = self.quiet, True; at = self.list.verticalScrollBar().value(); self.list.clear()
         for head, roles in LAMPS:
-            h = QListWidgetItem(head); h.setFlags(Qt.NoItemFlags); h.setForeground(QColor("#a4a6ad")); self.list.addItem(h)
+            h = QListWidgetItem(head); h.setFlags(Qt.NoItemFlags); h.setForeground(QColor("#b6b8b4")); self.list.addItem(h)
             for r in roles:
-                text, tone = self.state(r); i = QListWidgetItem(f"{kinds.NAMES[r]}   ·   {text}"); i.setData(Qt.UserRole, r); i.setForeground(QColor("#e8e6e1" if tone != MISSING else "#8b8e96")); i.setIcon(colors.dot(QColor.fromRgbF(*kinds.COLOR[r]) if tone != MISSING else "#44474f", 12)); self.list.addItem(i)
+                text, tone = self.state(r); i = QListWidgetItem(f"{kinds.NAMES[r]}   ·   {text}"); i.setData(Qt.UserRole, r); i.setForeground(QColor("#f2f2ee" if tone != MISSING else "#9b9e9a")); i.setIcon(colors.dot(QColor.fromRgbF(*kinds.COLOR[r]) if tone != MISSING else "#5a5d5b", 12)); self.list.addItem(i)
                 if r == self.role: self.list.setCurrentItem(i)
         self.list.verticalScrollBar().setValue(at); self.quiet = was; self.buttons()
     def buttons(self):
@@ -169,32 +169,18 @@ class Lights(ToolPage):
         self.draw_light()
     def tick(self): self.lit = not self.lit; self.draw_light()
     def draw_light(self):
-        view = self.win.view; d = self.win.doc; sc = view.scene
-        if not d or not sc or not view.night(): return view.set_lights([], (0, 0, 0, 0., 0.))
-        look = d.get("look") or {}; one = look.get("one", 0); front = self.front_color(); power = lightsdata.glow(d)/100.; what = self.show_.currentData(); blinking = self.blinks.isChecked()
-        dark = 1.-look.get("tail", 0)/10.; face = 1.-look.get("front_tint", 0)/10.
-        def side(roles, left_off, right_off):
-            n = np.concatenate([self.numbers(r) for r in roles]+[np.zeros(0, int)])
-            if len(n) and (left_off or right_off): x = sc.pos[sc.tri[n]][:, :, 0].mean(1); n = n[~(((x < 0) & left_off) | ((x >= 0) & right_off))]
-            return n
-        out = []
-        def add(roles, color, k=1., left_off=False, right_off=False):
-            n = side(roles, left_off, right_off)
-            if len(n): out.append((tuple(min(v*k, 1.) for v in color), sc.parts(n)))
+        view = self.win.view; d = self.win.doc; sc = view.scene; lamps = self.win.lamps
+        if not d or not sc or not view.night(): return lamps.put(())
+        what = self.show_.currentData(); on = self.lit or not self.blinks.isChecked()
         if what == "one":
-            r = self.role
-            if r and (self.lit or not blinking):
-                color = front if r in FRONT else AMBER if r.startswith("indicator") else RED if r in BRAKE or r in TAIL else WHITE if r in BACK else PLATE if r == "plate_light" else kinds.COLOR[r]
-                add([r], color)
-            return view.set_lights(out, (*front, 0., 0.))
-        on = self.lit or not blinking
-        if on:
-            add(FRONT, front, power*(.5+.5*face), one == 1, one == 2); add(TAIL, DIM_RED, dark); add(["plate_light"], PLATE, .7)
-            if what == "brake": add(BRAKE, RED); add(TAIL, RED, dark)
-            if what == "back": add(BACK, WHITE)
-        if what in ("left", "right") and self.lit: add([f"indicator_front_{what}", f"indicator_rear_{what}"], AMBER)
-        beam_ = min(power, 1.)*(1.-.5*look.get("front_tint", 0)/10.) if on else 0.
-        view.set_lights(out, (*front, 0. if one == 1 else beam_, 0. if one == 2 else beam_))
+            lamps.put(()); r = self.role; n = self.numbers(r) if r and on else []; front = self.front_color()
+            color = front if r in FRONT else AMBER if r and r.startswith("indicator") else RED if r in BRAKE or r in TAIL else WHITE if r in BACK else PLATE if r == "plate_light" else kinds.COLOR.get(r, WHITE)
+            return view.set_lights([(color, sc.parts(n))] if len(n) else [], (*front, 0., 0.))
+        show = {"low", "day", "tail"} if on else set()
+        if what in ("brake", "left", "right"): show.add(what)
+        if what == "back": show.add("reverse")
+        if what == "high" and on: show |= {"high", "laser"}
+        lamps.put(show, self.lit)
     def set_night(self, on):
         self.night.setChecked(on)
         if self.win.view.night() != on: self.win.set_night(on) if hasattr(self.win, "set_night") else self.win.view.set_night(on)
@@ -223,10 +209,11 @@ class Lights(ToolPage):
         if self.isVisible(): self.search(); self.tool(); self.paint(); self.shine()
     def enter(self):
         if not self.inside: self.was_night, self.inside = self.win.view.night(), True      # also called again when the car has loaded
+        self.win.lampbar.close_()                            # this page has switches of its own
         self.night.setChecked(self.win.view.night()); self.search(); self.fill(); self.tool(); self.paint(); self.shine()
     def leave(self):
         self.blink.stop(); view = self.win.view; self.inside = False
         if self.picking: view.set_select(None); view.select_none(); self.picking = False
-        view.set_marks({}); view.set_lights([])
+        view.set_marks({}); self.win.lamps.put(())
         if hasattr(self.win, "set_night"): self.win.set_night(self.was_night)      # also puts the usual lamps back
         else: view.set_night(self.was_night)

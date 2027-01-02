@@ -7,39 +7,39 @@ from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QDoubleSpinBox, QFrame, 
 import steps
 APP = "THRAGG's Car Import Garage"      # the name everywhere in the windows; the shared car files keep generator="Car Launcher" (share.py)
 STAGE = "Early alpha"; TITLE = f"{APP} ({STAGE})"      # in the title bar and under the name in the menu
-ACCENT, GOOD, UNSURE, MISSING = "#e2552f", "#6fc48a", "#f0b45a", "#8b8e96"
+ACCENT, GOOD, UNSURE, MISSING = "#ffc61a", "#8fce98", "#ffa15c", "#9b9e9a"
 # one place for the colors of the window: a calm dark blue-gray, our orange as the one strong color
-BG, MENU, PANEL, CARD, LINE, HOVER, CHOSEN, TEXT, DIM = "#15161c", "#1b1c25", "#181920", "#22232e", "#2d2f3b", "#282a36", "#37292a", "#e9e7e3", "#a6a8b3"
+BG, MENU, PANEL, CARD, LINE, HOVER, CHOSEN, TEXT, DIM = "#1c1d1d", "#232424", "#2c2d2d", "#343636", "#3b3d3c", "#363838", "#4a4c4b", "#f2f2ee", "#b6b8b4"
 STYLE = """
-* { font-family: 'Segoe UI Variable Text','Segoe UI'; font-size: 13px; color: #e9e7e3; }
-QMainWindow, QDialog, QMessageBox, #page { background: #15161c; }
-#side { background: #1b1c25; border-right: 1px solid #262833; } #panel { background: #181920; border-right: 1px solid #262833; } #bar { background: #1b1c25; border-top: 1px solid #262833; } #topbar { background: #1b1c25; border-bottom: 1px solid #262833; } #viewbar { background: #1b1c25; border-top: 1px solid #262833; }
-QLabel#h1 { font-size: 20px; font-weight: 600; } QLabel#h2 { font-weight: 600; } QLabel#dim { color: #a6a8b3; } QLabel#warn { color: #f0b45a; } QLabel#small { color: #a6a8b3; font-size: 12px; } QLabel#crumb { font-weight: 600; } QLabel#stage { color: #ff9a6b; font-size: 11px; font-weight: 600; } QLabel#brand { font-size: 14px; font-weight: 700; } QLabel#carname { color: #a6a8b3; font-size: 12px; font-weight: 700; padding: 10px 14px 4px 14px; }
-QLabel#tip { background: #262833; border: 1px solid #494c5c; border-radius: 6px; padding: 4px 8px; } QLabel#drop { background: rgba(21,22,28,225); border: 2px dashed #e2552f; border-radius: 14px; font-size: 19px; font-weight: 600; }
-QFrame#start { background: rgba(21,22,28,120); border: 2px dashed #494c5c; border-radius: 14px; } QFrame#start:hover { border-color: #e2552f; } QFrame#float { background: #1b1c25; border: 1px solid #494c5c; border-radius: 10px; }
-QFrame#finder { background: #1d1e28; border: 1px solid #494c5c; border-radius: 12px; }
-QPushButton { background: #2b2d39; border: 1px solid #393c4a; border-radius: 7px; padding: 7px 11px; } QPushButton:hover { background: #353846; } QPushButton:pressed { background: #242631; }
-QPushButton:focus { border-color: #b8a49c; } QListWidget:focus { border-color: #5c5f6f; } QPushButton:disabled { color: #6d707c; background: #20222b; border-color: #2a2c37; }
-QPushButton#main { background: #c9451f; border-color: #c9451f; color: #fff; font-weight: 600; } QPushButton#main:hover { background: #dc5430; } QPushButton#main:focus { border-color: #ffb199; } QPushButton#main:disabled { background: #46302c; border-color: #46302c; color: #a08a84; }
-QPushButton#danger { color: #ff9f8c; border-color: #5c3a36; } QPushButton#danger:hover { background: #3d2a2b; } QPushButton#danger:disabled { color: #6d707c; border-color: #2a2c37; }
-QPushButton#pick:checked, QPushButton#view:checked, QPushButton#seg:checked { background: #37292a; border-color: #e2552f; }
-QPushButton#undo { padding: 6px 9px; font-weight: 600; background: #2f313e; border-color: #4a4d5d; } QPushButton#undo:hover { background: #3c3f4e; } QPushButton#undo:focus { border-color: #b8a49c; } QPushButton#undo:disabled { color: #777a87; background: #21232d; border-color: #333644; }
-QPushButton#view { padding: 5px 7px; font-size: 12px; } QPushButton#seg { padding: 6px 8px; } QPushButton#flat { background: transparent; border: none; padding: 4px 6px; color: #a6a8b3; } QPushButton#flat:hover { color: #fff; } QPushButton#flat:disabled { color: #444754; }
-QPushButton#search { text-align: left; padding: 7px 10px; background: #15161c; border-color: #30323f; color: #a6a8b3; } QPushButton#search:hover { border-color: #494c5c; color: #e9e7e3; }
-QPushButton#fold { background: transparent; border: none; border-top: 1px solid #2d2f3b; border-radius: 0; padding: 10px 2px 8px 20px; text-align: left; font-weight: 600; } QPushButton#fold:hover { color: #fff; }
-QPushButton#task { text-align: left; padding: 8px 10px 8px 34px; background: #21232d; border-color: #2d2f3b; } QPushButton#task:hover { background: #2b2d39; }
-QFrame#note { background: #2a2521; border: 1px solid #5a4a30; border-radius: 8px; } QFrame#card { background: #21232d; border: 1px solid #2f3140; border-radius: 9px; }
-QPlainTextEdit { background: #12131a; border: 1px solid #393c4a; border-radius: 6px; padding: 6px; font-size: 12px; } QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox { background: #12131a; border: 1px solid #393c4a; border-radius: 6px; padding: 6px 9px; selection-background-color: #c9451f; } QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus { border-color: #e2552f; } QDoubleSpinBox, QSpinBox { padding: 3px 6px; } QLineEdit:disabled, QComboBox:disabled, QDoubleSpinBox:disabled, QSpinBox:disabled { color: #6d707c; background: #191a21; border-color: #2a2c37; }
-QComboBox::drop-down { border: none; width: 28px; } QComboBox::down-arrow { image: url("DOWN"); width: 12px; height: 12px; } QComboBox QAbstractItemView { background: #1b1c25; border: 1px solid #393c4a; selection-background-color: #37292a; }
-QListWidget { background: transparent; border: 1px solid transparent; outline: none; } QListWidget::item { border-radius: 7px; padding: 6px; margin: 1px 0; } QListWidget::item:hover { background: #262833; } QListWidget::item:selected { background: #37292a; color: #fff; }
-QListWidget#box { background: #15161c; border: 1px solid #2d2f3b; border-radius: 8px; padding: 3px; }
-QSlider::groove:horizontal { height: 4px; background: #393c4a; border-radius: 2px; } QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #e9e7e3; } QSlider::handle:horizontal:focus { background: #ffb199; } QSlider::sub-page:horizontal { background: #e2552f; border-radius: 2px; } QSlider::handle:horizontal:disabled { background: #555866; } QSlider::sub-page:horizontal:disabled { background: #393c4a; }
-QCheckBox { spacing: 8px; } QCheckBox::indicator { width: 17px; height: 17px; border-radius: 5px; border: 1px solid #5a5e6e; background: #12131a; } QCheckBox::indicator:hover { border-color: #8a8d9b; } QCheckBox::indicator:checked { background: #c9451f; border-color: #e2552f; image: url("CHECK"); } QCheckBox::indicator:checked:disabled { background: #46302c; border-color: #46302c; } QCheckBox:disabled { color: #6d707c; }
-QProgressBar { background: #12131a; border: none; border-radius: 3px; height: 6px; } QProgressBar::chunk { background: #e2552f; border-radius: 3px; }
-QScrollArea { border: none; background: transparent; } #inner { background: transparent; } QScrollBar:vertical { background: transparent; width: 9px; } QScrollBar::handle:vertical { background: #3a3d4c; border-radius: 4px; min-height: 30px; } QScrollBar::handle:vertical:hover { background: #555969; } QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
-QScrollBar:horizontal { background: transparent; height: 9px; } QScrollBar::handle:horizontal { background: #3a3d4c; border-radius: 4px; min-width: 30px; }
-QMenu { background: #1b1c25; border: 1px solid #393c4a; padding: 4px; } QMenu::item { padding: 6px 22px 6px 12px; border-radius: 5px; } QMenu::item:selected { background: #37292a; } QMenu::item:disabled { color: #6d707c; } QMenu::separator { height: 1px; background: #2d2f3b; margin: 4px 6px; }
-QToolTip { background: #262833; color: #e9e7e3; border: 1px solid #494c5c; padding: 5px; }
+* { font-family: 'Segoe UI Variable Text','Segoe UI'; font-size: 13px; color: #f2f2ee; }
+QMainWindow, QDialog, QMessageBox, #page { background: #1c1d1d; }
+#side { background: #232424; border-right: 1px solid #363838; } #panel { background: #2c2d2d; border-right: 1px solid #363838; } #bar { background: #232424; border-top: 1px solid #363838; } #topbar { background: #232424; border-bottom: 1px solid #363838; } #viewbar { background: #232424; border-top: 1px solid #363838; }
+QLabel#h1 { font-size: 20px; font-weight: 600; } QLabel#h2 { font-weight: 600; } QLabel#dim { color: #b6b8b4; } QLabel#warn { color: #ffa15c; } QLabel#small { color: #b6b8b4; font-size: 12px; } QLabel#crumb { font-weight: 600; } QLabel#stage { color: #ffc61a; font-size: 11px; font-weight: 600; } QLabel#brand { font-size: 14px; font-weight: 700; } QLabel#carname { color: #b6b8b4; font-size: 12px; font-weight: 700; padding: 10px 14px 4px 14px; }
+QLabel#tip { background: #363838; border: 1px solid #5a5d5b; border-radius: 6px; padding: 4px 8px; } QLabel#drop { background: rgba(21,22,28,225); border: 2px dashed #ffc61a; border-radius: 14px; font-size: 19px; font-weight: 600; }
+QFrame#start { background: rgba(21,22,28,120); border: 2px dashed #5a5d5b; border-radius: 14px; } QFrame#start:hover { border-color: #ffc61a; } QFrame#float { background: #232424; border: 1px solid #5a5d5b; border-radius: 10px; }
+QFrame#finder { background: #2c2d2d; border: 1px solid #5a5d5b; border-radius: 12px; }
+QPushButton { background: #3c3e3d; border: 1px solid #5a5d5b; border-radius: 7px; padding: 7px 11px; } QPushButton:hover { background: #494949; } QPushButton:pressed { background: #373737; }
+QPushButton:focus { border-color: #b8a49c; } QListWidget:focus { border-color: #5a5d5b; } QPushButton:disabled { color: #7f827f; background: #323232; border-color: #3d3d3d; }
+QPushButton#main { background: #ffc61a; border-color: #ffc61a; color: #fff; font-weight: 600; } QPushButton#main:hover { background: #ffd65c; } QPushButton#main:focus { border-color: #ffd65c; } QPushButton#main:disabled { background: #46302c; border-color: #46302c; color: #a08a84; }
+QPushButton#danger { color: #ff8a7c; border-color: #5c3a36; } QPushButton#danger:hover { background: #3d2a2b; } QPushButton#danger:disabled { color: #7f827f; border-color: #3d3d3d; }
+QPushButton#pick:checked, QPushButton#view:checked, QPushButton#seg:checked { background: #4a4c4b; border-color: #ffc61a; }
+QPushButton#undo { padding: 6px 9px; font-weight: 600; background: #424242; border-color: #4e4e4e; } QPushButton#undo:hover { background: #505050; } QPushButton#undo:focus { border-color: #b8a49c; } QPushButton#undo:disabled { color: #7b7b7b; background: #343636; border-color: #474747; }
+QPushButton#view { padding: 5px 7px; font-size: 12px; } QPushButton#seg { padding: 6px 8px; } QPushButton#flat { background: transparent; border: none; padding: 4px 6px; color: #b6b8b4; } QPushButton#flat:hover { color: #fff; } QPushButton#flat:disabled { color: #484848; }
+QPushButton#search { text-align: left; padding: 7px 10px; background: #1c1d1d; border-color: #434343; color: #b6b8b4; } QPushButton#search:hover { border-color: #5a5d5b; color: #f2f2ee; }
+QPushButton#fold { background: transparent; border: none; border-top: 1px solid #3b3d3c; border-radius: 0; padding: 10px 2px 8px 20px; text-align: left; font-weight: 600; } QPushButton#fold:hover { color: #fff; }
+QPushButton#task { text-align: left; padding: 8px 10px 8px 34px; background: #343636; border-color: #3b3d3c; } QPushButton#task:hover { background: #3c3e3d; }
+QFrame#note { background: #343636; border: 1px solid #343636; border-radius: 8px; } QFrame#card { background: #343636; border: 1px solid #3b3d3c; border-radius: 9px; }
+QPlainTextEdit { background: #1c1d1d; border: 1px solid #5a5d5b; border-radius: 6px; padding: 6px; font-size: 12px; } QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox { background: #1c1d1d; border: 1px solid #5a5d5b; border-radius: 6px; padding: 6px 9px; selection-background-color: #ffc61a; } QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus { border-color: #ffc61a; } QDoubleSpinBox, QSpinBox { padding: 3px 6px; } QLineEdit:disabled, QComboBox:disabled, QDoubleSpinBox:disabled, QSpinBox:disabled { color: #7f827f; background: #2a2a2a; border-color: #3d3d3d; }
+QComboBox::drop-down { border: none; width: 28px; } QComboBox::down-arrow { image: url("DOWN"); width: 12px; height: 12px; } QComboBox QAbstractItemView { background: #232424; border: 1px solid #5a5d5b; selection-background-color: #4a4c4b; }
+QListWidget { background: transparent; border: 1px solid transparent; outline: none; } QListWidget::item { border-radius: 7px; padding: 6px; margin: 1px 0; } QListWidget::item:hover { background: #363838; } QListWidget::item:selected { background: #4a4c4b; color: #fff; }
+QListWidget#box { background: #1c1d1d; border: 1px solid #3b3d3c; border-radius: 8px; padding: 3px; }
+QSlider::groove:horizontal { height: 4px; background: #5a5d5b; border-radius: 2px; } QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #f2f2ee; } QSlider::handle:horizontal:focus { background: #ffd65c; } QSlider::sub-page:horizontal { background: #ffc61a; border-radius: 2px; } QSlider::handle:horizontal:disabled { background: #595959; } QSlider::sub-page:horizontal:disabled { background: #5a5d5b; }
+QCheckBox { spacing: 8px; } QCheckBox::indicator { width: 17px; height: 17px; border-radius: 5px; border: 1px solid #5f5f5f; background: #1c1d1d; } QCheckBox::indicator:hover { border-color: #8e8e8e; } QCheckBox::indicator:checked { background: #ffc61a; border-color: #ffc61a; image: url("CHECK"); } QCheckBox::indicator:checked:disabled { background: #46302c; border-color: #46302c; } QCheckBox:disabled { color: #7f827f; }
+QProgressBar { background: #1c1d1d; border: none; border-radius: 3px; height: 6px; } QProgressBar::chunk { background: #ffc61a; border-radius: 3px; }
+QScrollArea { border: none; background: transparent; } #inner { background: transparent; } QScrollBar:vertical { background: transparent; width: 9px; } QScrollBar::handle:vertical { background: #4e4e4e; border-radius: 4px; min-height: 30px; } QScrollBar::handle:vertical:hover { background: #5a5a5a; } QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QScrollBar:horizontal { background: transparent; height: 9px; } QScrollBar::handle:horizontal { background: #4e4e4e; border-radius: 4px; min-width: 30px; }
+QMenu { background: #232424; border: 1px solid #5a5d5b; padding: 4px; } QMenu::item { padding: 6px 22px 6px 12px; border-radius: 5px; } QMenu::item:selected { background: #4a4c4b; } QMenu::item:disabled { color: #7f827f; } QMenu::separator { height: 1px; background: #3b3d3c; margin: 4px 6px; }
+QToolTip { background: #363838; color: #f2f2ee; border: 1px solid #5a5d5b; padding: 5px; }
 """.replace("CHECK", (Path(__file__).parent/"check.png").as_posix()).replace("DOWN", (Path(__file__).parent/"down.png").as_posix())
 
 # ---- what the window remembers between two starts: size, last colors, folds ----
@@ -60,7 +60,7 @@ def back_icon():
     """a bent arrow: back to the first value. Drawn here, because not every Windows font has one"""
     if not hasattr(back_icon, "now"):
         back_icon.now = QIcon()
-        for mode, c in ((QIcon.Normal, "#c4c6cc"), (QIcon.Disabled, "#43464e")):
+        for mode, c in ((QIcon.Normal, "#d4d6d2"), (QIcon.Disabled, "#5f6260")):
             p = QPixmap(42, 42); p.fill(Qt.transparent); q = QPainter(p); q.setRenderHint(QPainter.Antialiasing); q.setPen(QPen(QColor(c), 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); q.drawArc(QRectF(8, 9, 26, 26), -120*16, 270*16); q.drawPolyline([QPointF(6, 8), QPointF(8.5, 19), QPointF(19, 17.5)]); q.end(); back_icon.now.addPixmap(p, mode)
     return back_icon.now
 def turn_icon(back=True):
@@ -68,7 +68,7 @@ def turn_icon(back=True):
     kept = turn_icon.__dict__.setdefault("now", {})
     if back not in kept:
         kept[back] = QIcon()
-        for mode, c in ((QIcon.Normal, "#ffffff"), (QIcon.Disabled, "#80838c")):
+        for mode, c in ((QIcon.Normal, "#ffffff"), (QIcon.Disabled, "#7f827f")):
             p = QPixmap(48, 48); p.fill(Qt.transparent); q = QPainter(p); q.setRenderHint(QPainter.Antialiasing)
             if not back: q.translate(48, 0); q.scale(-1, 1)
             q.setPen(QPen(QColor(c), 4.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); w = QPainterPath(QPointF(9, 18)); w.lineTo(29, 18); w.cubicTo(45, 18, 45, 40, 29, 40); w.lineTo(19, 40); q.drawPath(w); q.drawPolyline([QPointF(17, 8), QPointF(7, 18), QPointF(17, 28)]); q.end(); kept[back].addPixmap(p, mode)
@@ -142,11 +142,11 @@ class Fold(QWidget):
     def set_open(self, on, keep=True):
         self.open = bool(on); self.body.setVisible(self.open); self.head.update()
         if self.key and keep: remember("folds", {**memory().get("folds", {}), self.key: self.open})
-    def set_more(self, text, color="#a4a6ad"):
+    def set_more(self, text, color="#b6b8b4"):
         """a short word at the right end of the title"""
         self.more, self.color = text, color; self.head.update()
     def paint_head(self, e):
-        QPushButton.paintEvent(self.head, e); q = QPainter(self.head); q.setRenderHint(QPainter.Antialiasing); y = self.head.height()/2+1; q.setPen(QPen(QColor("#a4a6ad"), 1.8)); a = [(5, -2), (9, 2), (13, -2)] if self.open else [(7, -4), (11, 0), (7, 4)]
+        QPushButton.paintEvent(self.head, e); q = QPainter(self.head); q.setRenderHint(QPainter.Antialiasing); y = self.head.height()/2+1; q.setPen(QPen(QColor("#b6b8b4"), 1.8)); a = [(5, -2), (9, 2), (13, -2)] if self.open else [(7, -4), (11, 0), (7, 4)]
         q.drawPolyline([QPointF(x, y+d) for x, d in a])
         if self.more: q.setPen(QColor(self.color)); f = QFont(self.head.font()); f.setBold(False); f.setPixelSize(12); q.setFont(f); w = q.fontMetrics(); left = 28+self.head.fontMetrics().horizontalAdvance(self.title); r = self.head.rect().adjusted(left, 2, -4, 0); q.drawText(r, Qt.AlignVCenter | Qt.AlignRight, w.elidedText(self.more, Qt.ElideRight, r.width()))
     def showEvent(self, e): self.head.paintEvent = self.paint_head; super().showEvent(e)
@@ -159,8 +159,8 @@ class PartRow(QPushButton):
     def set_state(self, state, tone, faint=False):
         if (state, tone, faint) != (self.state, self.tone, self.faint): self.state, self.tone, self.faint = state, tone, faint; self.setText(f"{self.name}\n{state}"); self.setAccessibleName(f"{self.name}: {state}"); self.update()
     def paintEvent(self, _):
-        o = QStyleOptionButton(); self.initStyleOption(o); o.text = ""; q = QPainter(self); self.style().drawControl(QStyle.CE_PushButton, o, q, self); q.setRenderHint(QPainter.Antialiasing); h = self.height(); q.setPen(Qt.NoPen); q.setBrush(self.color if self.tone != MISSING else QColor("#44474f")); q.drawEllipse(QPointF(15, h/2), 4.5, 4.5)
-        f = QFont(self.font()); small = QFont(f); small.setPixelSize(12); q.setFont(small); w = q.fontMetrics().horizontalAdvance(self.state); q.setPen(QColor(self.tone)); q.drawText(QRectF(0, 0, self.width()-10, h), Qt.AlignVCenter | Qt.AlignRight, self.state); q.setFont(f); q.setPen(QColor("#a4a6ad" if self.faint else "#e8e6e1")); q.drawText(QRectF(28, 0, self.width()-w-46, h), Qt.AlignVCenter | Qt.AlignLeft, q.fontMetrics().elidedText(self.name, Qt.ElideRight, max(10, self.width()-w-46)))
+        o = QStyleOptionButton(); self.initStyleOption(o); o.text = ""; q = QPainter(self); self.style().drawControl(QStyle.CE_PushButton, o, q, self); q.setRenderHint(QPainter.Antialiasing); h = self.height(); q.setPen(Qt.NoPen); q.setBrush(self.color if self.tone != MISSING else QColor("#5a5d5b")); q.drawEllipse(QPointF(15, h/2), 4.5, 4.5)
+        f = QFont(self.font()); small = QFont(f); small.setPixelSize(12); q.setFont(small); w = q.fontMetrics().horizontalAdvance(self.state); q.setPen(QColor(self.tone)); q.drawText(QRectF(0, 0, self.width()-10, h), Qt.AlignVCenter | Qt.AlignRight, self.state); q.setFont(f); q.setPen(QColor("#b6b8b4" if self.faint else "#f2f2ee")); q.drawText(QRectF(28, 0, self.width()-w-46, h), Qt.AlignVCenter | Qt.AlignLeft, q.fontMetrics().elidedText(self.name, Qt.ElideRight, max(10, self.width()-w-46)))
 
 
 class StepRow(QPushButton):
@@ -168,8 +168,8 @@ class StepRow(QPushButton):
     def __init__(self, text, do): super().__init__(text); self.done = self.now = False; self.setObjectName("task"); self.setCursor(Qt.PointingHandCursor); self.clicked.connect(lambda *_: do())
     def set(self, done, now): self.done, self.now = done, now; self.setAccessibleName(self.text()+(": done" if done else "")); self.update()
     def paintEvent(self, e):
-        super().paintEvent(e); q = QPainter(self); q.setRenderHint(QPainter.Antialiasing); c = QPointF(18, self.height()/2); q.setPen(QPen(QColor(GOOD if self.done else ACCENT if self.now else "#6a6e77"), 1.8)); q.setBrush(QColor(GOOD) if self.done else Qt.NoBrush); q.drawEllipse(c, 7, 7)
-        if self.done: q.setPen(QPen(QColor("#17181b"), 2)); q.drawPolyline([c+QPointF(-3.2, .2), c+QPointF(-.8, 2.6), c+QPointF(3.4, -2.4)])
+        super().paintEvent(e); q = QPainter(self); q.setRenderHint(QPainter.Antialiasing); c = QPointF(18, self.height()/2); q.setPen(QPen(QColor(GOOD if self.done else ACCENT if self.now else "#858885"), 1.8)); q.setBrush(QColor(GOOD) if self.done else Qt.NoBrush); q.drawEllipse(c, 7, 7)
+        if self.done: q.setPen(QPen(QColor("#1c1d1d"), 2)); q.drawPolyline([c+QPointF(-3.2, .2), c+QPointF(-.8, 2.6), c+QPointF(3.4, -2.4)])
         elif self.now: q.setPen(Qt.NoPen); q.setBrush(QColor(ACCENT)); q.drawEllipse(c, 3, 3)
 
 
@@ -186,11 +186,11 @@ class CarRow(QStyledItemDelegate):
             a = (a+" "+word).strip()
         return [a, name[len(a):].strip()] if a else [name]
     def paint(self, q, o, i):
-        q.save(); q.setRenderHint(QPainter.Antialiasing); q.setRenderHint(QPainter.SmoothPixmapTransform); r = QRectF(o.rect).adjusted(1, 2, -1, -2); on = bool(o.state & QStyle.State_Selected); over = bool(o.state & QStyle.State_MouseOver); q.setPen(QPen(QColor(ACCENT), 1) if on else Qt.NoPen); q.setBrush(QColor(CHOSEN if on else HOVER if over else "#00000000")); q.drawRoundedRect(r, 7, 7); icon = i.data(Qt.DecorationRole); p = QRectF(r.x()+6, r.y()+6, 84, 48); path = QPainterPath(); path.addRoundedRect(p, 5, 5); q.save(); q.setClipPath(path); q.fillRect(p, QColor("#12131a"))
+        q.save(); q.setRenderHint(QPainter.Antialiasing); q.setRenderHint(QPainter.SmoothPixmapTransform); r = QRectF(o.rect).adjusted(1, 2, -1, -2); on = bool(o.state & QStyle.State_Selected); over = bool(o.state & QStyle.State_MouseOver); q.setPen(QPen(QColor(ACCENT), 1) if on else Qt.NoPen); q.setBrush(QColor(CHOSEN if on else HOVER if over else "#00000000")); q.drawRoundedRect(r, 7, 7); icon = i.data(Qt.DecorationRole); p = QRectF(r.x()+6, r.y()+6, 84, 48); path = QPainterPath(); path.addRoundedRect(p, 5, 5); q.save(); q.setClipPath(path); q.fillRect(p, QColor("#1c1d1d"))
         if icon and not icon.isNull(): q.drawPixmap(p.toRect(), icon.pixmap(QSize(168, 96)))
         q.restore(); name, _, state = (i.data(Qt.DisplayRole) or "").partition("\n"); f = QFont(o.font); f.setWeight(QFont.DemiBold); q.setFont(f); m = QFontMetrics(f); x = p.right()+10; w = r.right()-x-6; lines = self.split(m, name, w)
         while m.horizontalAdvance(lines[-1]) > w and " " in name: name = name.split(" ", 1)[1]; lines = self.split(m, name, w)      # too long for two lines: without the first words, so that the end can be read
-        small = QFont(o.font); small.setPixelSize(12); h = m.height(); s = QFontMetrics(small).height(); y = r.center().y()-(h*len(lines)+s+1)/2; q.setPen(QColor("#f2f0ec"))
+        small = QFont(o.font); small.setPixelSize(12); h = m.height(); s = QFontMetrics(small).height(); y = r.center().y()-(h*len(lines)+s+1)/2; q.setPen(QColor("#f2f2ee"))
         for t in lines: q.drawText(QRectF(x, y, w, h), Qt.AlignLeft | Qt.AlignVCenter, m.elidedText(t, Qt.ElideRight, int(w))); y += h
         q.setFont(small); q.setPen(QColor(i.data(Qt.UserRole+1) or MISSING)); q.drawText(QRectF(x, y+1, w, s), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(small).elidedText(state, Qt.ElideRight, int(w))); q.restore()
 
@@ -227,6 +227,7 @@ GLYPHS = {
  "full": [("l", 4, 9, 4, 4, 9, 4), ("l", 15, 4, 20, 4, 20, 9), ("l", 20, 15, 20, 20, 15, 20), ("l", 9, 20, 4, 20, 4, 15)],
  "left": [("l", 14.5, 5.5, 8, 12, 14.5, 18.5)], "right": [("l", 9.5, 5.5, 16, 12, 9.5, 18.5)],
  "removed": [("l", 4, 7, 20, 7), ("l", 9, 7, 9.5, 4, 14.5, 4, 15, 7), ("p", 6, 7, 7, 20.5, 17, 20.5, 18, 7), ("l", 10, 11, 10.3, 17), ("l", 14, 11, 13.7, 17)],
+ "guide": [("c", 12, 12, 9), ("a", 12, 9.8, 2.9, -62, 242), ("l", 13.3, 12.3, 12, 13.6, 12, 14.4), ("d", 12, 17, 1.1)],
  "page": [("r", 5, 3.5, 14, 17, 2), ("l", 8.5, 9, 15.5, 9), ("l", 8.5, 13, 15.5, 13)],
 }
 def glyph(q, name, rect, color, width=1.7):
@@ -241,11 +242,11 @@ def glyph(q, name, rect, color, width=1.7):
         elif kind == "r": q.drawRoundedRect(QRectF(*v[:4]), v[4], v[4])
         elif kind == "a": q.drawArc(QRectF(v[0]-v[2], v[1]-v[2], 2*v[2], 2*v[2]), int(v[3]*16), int(v[4]*16))
     q.restore()
-def glyph_icon(name, color="#c4c6d0", size=16):
+def glyph_icon(name, color="#d4d6d2", size=16):
     kept = glyph_icon.__dict__.setdefault("now", {}); k = (name, color, size)
     if k not in kept:
         kept[k] = QIcon()
-        for mode, c in ((QIcon.Normal, color), (QIcon.Disabled, "#6d707c")):
+        for mode, c in ((QIcon.Normal, color), (QIcon.Disabled, "#7f827f")):
             p = QPixmap(size*3, size*3); p.fill(Qt.transparent); q = QPainter(p); glyph(q, name, QRectF(0, 0, size*3, size*3), c); q.end(); kept[k].addPixmap(p, mode)
     return kept[k]
 
@@ -253,9 +254,9 @@ def glyph_icon(name, color="#c4c6d0", size=16):
 class MenuItem(QPushButton):
     """one line of the left menu: line drawing, name, and at the right end a small number or word. Grey with a reason when the page is not for this car"""
     def __init__(self, text, name, do=None, tip_="", checkable=True):
-        super().__init__(text); self.glyph, self.more, self.color = name, "", "#f0b45a"; self.setCheckable(checkable); self.setCursor(Qt.PointingHandCursor); self.setFixedHeight(29); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); self.setToolTip(tip_); self.setFocusPolicy(Qt.TabFocus)
+        super().__init__(text); self.glyph, self.more, self.color = name, "", "#ffa15c"; self.setCheckable(checkable); self.setCursor(Qt.PointingHandCursor); self.setFixedHeight(29); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); self.setToolTip(tip_); self.setFocusPolicy(Qt.TabFocus)
         if do: self.clicked.connect(lambda *_: do())
-    def set_more(self, text="", color="#f0b45a"):
+    def set_more(self, text="", color="#ffa15c"):
         if (text, color) != (self.more, self.color): self.more, self.color = text, color; self.update()
     def sizeHint(self): return QSize(150, self.height() if self.minimumHeight() == self.maximumHeight() else 29)
     def set_tall(self, h):
@@ -263,8 +264,8 @@ class MenuItem(QPushButton):
     def paintEvent(self, _):
         q = QPainter(self); q.setRenderHint(QPainter.Antialiasing); r = QRectF(self.rect()).adjusted(6, 1, -6, -1); on = self.isChecked(); ok = self.isEnabled(); over = self.underMouse() and ok; q.setPen(QPen(QColor("#b8a49c"), 1) if self.hasFocus() and self.window().focusWidget() is self else Qt.NoPen); q.setBrush(QColor(CHOSEN if on else HOVER if over else "#00000000")); q.drawRoundedRect(r, 7, 7)
         if on: q.setPen(Qt.NoPen); q.setBrush(QColor(ACCENT)); q.drawRoundedRect(QRectF(r.x(), r.y()+5, 3, r.height()-10), 1.5, 1.5)
-        glyph(q, self.glyph, QRectF(r.x()+10, r.center().y()-8.5, 17, 17), "#595c68" if not ok else "#ff8a5c" if on else "#b4b6c2")
-        f = QFont(self.font()); f.setWeight(QFont.DemiBold if on else QFont.Normal); q.setFont(f); q.setPen(QColor("#626572" if not ok else "#ffffff" if on else "#dcdad6")); w = 0
+        glyph(q, self.glyph, QRectF(r.x()+10, r.center().y()-8.5, 17, 17), "#5c5c5c" if not ok else "#ffc61a" if on else "#b7b7b7")
+        f = QFont(self.font()); f.setWeight(QFont.DemiBold if on else QFont.Normal); q.setFont(f); q.setPen(QColor("#666666" if not ok else "#ffffff" if on else "#f2f2ee")); w = 0
         if self.more:
             small = QFont(self.font()); small.setPixelSize(12); w = QFontMetrics(small).horizontalAdvance(self.more)+10
         q.drawText(r.adjusted(36, 0, -6-w, 0), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(f).elidedText(self.text(), Qt.ElideRight, int(r.width()-42-w)))
@@ -276,12 +277,12 @@ class CarTile(QStyledItemDelegate):
     def sizeHint(self, o, i): g = o.widget.gridSize() if o.widget is not None else QSize(); return g if g.width() > 0 else QSize(240, 190)
     def paint(self, q, o, i):
         q.save(); q.setRenderHint(QPainter.Antialiasing); q.setRenderHint(QPainter.SmoothPixmapTransform); r = QRectF(o.rect).adjusted(0, 0, -12, -12); on = bool(o.state & QStyle.State_Selected); over = bool(o.state & QStyle.State_MouseOver)
-        shape = QPainterPath(); shape.addRoundedRect(r, 10, 10); q.fillPath(shape, QColor(HOVER if over else CARD)); ph = round(r.width()*9/16); p = QRectF(r.x(), r.y(), r.width(), ph); q.save(); q.setClipPath(shape); q.fillRect(p, QColor("#101117")); icon = i.data(Qt.DecorationRole)
+        shape = QPainterPath(); shape.addRoundedRect(r, 10, 10); q.fillPath(shape, QColor(HOVER if over else CARD)); ph = round(r.width()*9/16); p = QRectF(r.x(), r.y(), r.width(), ph); q.save(); q.setClipPath(shape); q.fillRect(p, QColor("#1c1d1d")); icon = i.data(Qt.DecorationRole)
         if icon and not icon.isNull():
             px = icon.pixmap(QSize(312, 176)); q.drawPixmap(p, px, QRectF(px.rect()))
-        else: glyph(q, "car", QRectF(p.center().x()-28, p.center().y()-28, 56, 56), "#3c3f4d", 1.2)
-        q.restore(); q.setPen(QPen(QColor(ACCENT if over or (on and o.state & QStyle.State_HasFocus) else "#2f3140"), 1)); q.setBrush(Qt.NoBrush); q.drawPath(shape)
-        name, _, state = (i.data(Qt.DisplayRole) or "").partition("\n"); f = QFont(o.font); f.setPixelSize(14); f.setWeight(QFont.DemiBold); m = QFontMetrics(f); x = r.x()+12; w = r.width()-24; y = p.bottom()+9; q.setFont(f); q.setPen(QColor("#f3f1ed")); q.drawText(QRectF(x, y, w, m.height()), Qt.AlignLeft | Qt.AlignVCenter, m.elidedText(name, Qt.ElideRight, int(w)))
+        else: glyph(q, "car", QRectF(p.center().x()-28, p.center().y()-28, 56, 56), "#505050", 1.2)
+        q.restore(); q.setPen(QPen(QColor(ACCENT if over or (on and o.state & QStyle.State_HasFocus) else "#3b3d3c"), 1)); q.setBrush(Qt.NoBrush); q.drawPath(shape)
+        name, _, state = (i.data(Qt.DisplayRole) or "").partition("\n"); f = QFont(o.font); f.setPixelSize(14); f.setWeight(QFont.DemiBold); m = QFontMetrics(f); x = r.x()+12; w = r.width()-24; y = p.bottom()+9; q.setFont(f); q.setPen(QColor("#f2f2ee")); q.drawText(QRectF(x, y, w, m.height()), Qt.AlignLeft | Qt.AlignVCenter, m.elidedText(name, Qt.ElideRight, int(w)))
         small = QFont(o.font); small.setPixelSize(12); s = QFontMetrics(small); y += m.height()+4; c = QColor(i.data(Qt.UserRole+1) or MISSING); q.setPen(Qt.NoPen); q.setBrush(c); q.drawEllipse(QPointF(x+4, y+s.height()/2), 3.5, 3.5); q.setFont(small); q.setPen(c); q.drawText(QRectF(x+14, y, w-14, s.height()), Qt.AlignLeft | Qt.AlignVCenter, s.elidedText(state, Qt.ElideRight, int(w-14))); q.restore()
 
 
@@ -294,7 +295,7 @@ class Banner(QFrame):
     def add(self, *widgets): [self.buttons.addWidget(w) for w in widgets]; self.buttons.addStretch()
     def paintEvent(self, _):
         q = QPainter(self); q.setRenderHint(QPainter.Antialiasing); r = QRectF(self.rect()); shape = QPainterPath(); shape.addRoundedRect(r, 12, 12); q.setClipPath(shape); W, H = r.width(), r.height()
-        g = QLinearGradient(0, 0, W, 0); g.setColorAt(0, QColor("#1f1d29")); g.setColorAt(.45, QColor("#2b2029")); g.setColorAt(1, QColor("#5a2a22")); q.fillRect(r, g)
+        g = QLinearGradient(0, 0, W, 0); g.setColorAt(0, QColor("#2f2f2f")); g.setColorAt(.45, QColor("#2b2029")); g.setColorAt(1, QColor("#5a2a22")); q.fillRect(r, g)
         floor = H*.74
         # the light under a half open garage door on the right
         door = QRectF(W-min(430, W*.52), H*.08, min(400, W*.48), floor-H*.08); glow = QRadialGradient(QPointF(door.center().x(), floor), door.width()*.75); glow.setColorAt(0, QColor(255, 158, 92, 210)); glow.setColorAt(.55, QColor(226, 85, 47, 70)); glow.setColorAt(1, QColor(226, 85, 47, 0)); q.fillRect(QRectF(door.x()-90, door.y(), door.width()+180, H), glow)
@@ -306,8 +307,8 @@ class Banner(QFrame):
         # a low car seen from the side, dark against the light
         s = min(2.7, door.width()/130); ox, oy = door.center().x()-50*s, floor+4; at = lambda x, y: QPointF(ox+x*s, oy-y*s)
         body = [(1, 7), (3, 12), (18, 18), (30, 20), (47, 29), (59, 29), (80, 23), (98, 21), (99, 8), (86, 7), (85, 12), (80, 15), (73, 13), (71, 7), (30, 7), (28, 13), (21, 15), (15, 12), (14, 7)]
-        q.setPen(QPen(QColor("#ff8a5c"), 1.6)); q.setBrush(QColor("#121119")); q.drawPolygon(QPolygonF([at(*p) for p in body])); q.setPen(Qt.NoPen); q.setBrush(QColor(255, 170, 120, 90)); q.drawPolygon(QPolygonF([at(*p) for p in [(34, 20.5), (47.5, 27), (58, 27), (71, 22)]]))
-        for x in (21.5, 79): c = at(x, 7); q.setPen(QPen(QColor("#6a5a5c"), 1.4)); q.setBrush(QColor("#0b0a0f")); q.drawEllipse(c, 7.2*s, 7.2*s); q.setBrush(Qt.NoBrush); q.setPen(QPen(QColor("#c9a89c"), 1.2)); q.drawEllipse(c, 4.3*s, 4.3*s); [q.drawLine(c, c+QPointF(4.3*s*a, 4.3*s*b)) for a, b in ((0, -1), (.95, -.31), (.59, .81), (-.59, .81), (-.95, -.31))]
+        q.setPen(QPen(QColor("#ffc61a"), 1.6)); q.setBrush(QColor("#181818")); q.drawPolygon(QPolygonF([at(*p) for p in body])); q.setPen(Qt.NoPen); q.setBrush(QColor(255, 170, 120, 90)); q.drawPolygon(QPolygonF([at(*p) for p in [(34, 20.5), (47.5, 27), (58, 27), (71, 22)]]))
+        for x in (21.5, 79): c = at(x, 7); q.setPen(QPen(QColor("#6a5a5c"), 1.4)); q.setBrush(QColor("#111111")); q.drawEllipse(c, 7.2*s, 7.2*s); q.setBrush(Qt.NoBrush); q.setPen(QPen(QColor("#c9a89c"), 1.2)); q.drawEllipse(c, 4.3*s, 4.3*s); [q.drawLine(c, c+QPointF(4.3*s*a, 4.3*s*b)) for a, b in ((0, -1), (.95, -.31), (.59, .81), (-.59, .81), (-.95, -.31))]
         shade = QLinearGradient(0, 0, min(W, 520), 0); shade.setColorAt(0, QColor(25, 22, 33, 235)); shade.setColorAt(.75, QColor(25, 22, 33, 120)); shade.setColorAt(1, QColor(25, 22, 33, 0)); q.fillRect(QRectF(0, 0, min(W, 520), H), shade)
 
 
@@ -423,3 +424,6 @@ class Latest:
         self.now = Task(lambda _: work(), end)
     def drop(self): self.next = (lambda: None, lambda _: None) if self.now else None
     def busy(self): return self.now is not None
+
+# the look: folder theme
+import theme; theme.controls()

@@ -6,7 +6,8 @@ import numpy as np
 import areas
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = [*(f"grille{i}" for i in range(1, 8)), "logo_f", "logo_r", *(f"fill{i}" for i in range(1, 8)), "edge_f", "edge_r", "edge_hawk", "white_f", "white_r",
-         "livery_main", "livery_edge", "livery_alt1", "livery_alt2", "livery_alt3", "alt2_f", "alt2_r", "hawk", "rim", "mesh", "pipe"]   # place in the list = bit in modded_bodies.txt
+         "livery_main", "livery_edge", "livery_alt1", "livery_alt2", "livery_alt3", "alt2_f", "alt2_r", "hawk", "rim", "mesh", "pipe",
+         *(f"x{i}" for i in range(1, 13))]   # place in the list = bit in modded_bodies.txt; x1..x12 (bits 32..43): the color zones of partcolordata.py
 
 def names(body):
     """the color areas that are really used in a body.glb"""
@@ -16,7 +17,8 @@ def names(body):
 
 def bits(body):
     d = Path(body).read_bytes(); g = json.loads(d[20:20+struct.unpack_from("<I", d, 12)[0]]); rim = {"rim"} if any(m.get("name") == "carpaint zone rim" for m in g["materials"]) else set()   # the rims' shapes are not in body.glb (rims-game.npz), only their materials
-    return sum(1 << NAMES.index(n) for n in names(body) | rim if n in NAMES)
+    hawk = {"hawk"} if any(m.get("name", "").startswith("carpaint livery") for m in g["materials"]) else set()   # the Trackhawk's hawk is "carpaint livery", not a zone material
+    return sum(1 << NAMES.index(n) for n in names(body) | rim | hawk if n in NAMES)
 
 @lru_cache
 def paints():

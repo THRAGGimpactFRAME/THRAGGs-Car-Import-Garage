@@ -27,6 +27,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPainte
 import areas
 import liveries
 import materialsdata
+import originalpaint
 import zones
 
 SIDE = areas.SIDE                                                       # longest side of a picture, pixels
@@ -572,10 +573,13 @@ def tidy(car, layers):
 
 
 # ---------- what the plugin is told ----------
-def start_lines(layers, doc, hash):
+def start_lines(layers, doc, hash, drawn=()):
     """The design that is on when the car is new is the first one. Its start paints are the standard ones: a finish of its own
-    or an outline without color has to be said (finish| lines). What the page Materials says about an area comes first."""
+    or an outline without color has to be said (finish| lines). What the page Materials says about an area comes first.
+    drawn: the areas of a one-color drawing the car has built in (the hand-made Trackhawk): off when the car starts with its original paint."""
     first = next((l for l in layers if l.get("kind", "livery") == "livery" and l.get("visible") is not False), None)
+    if first and originalpaint.is_original(first) and not (doc or {}).get("look", {}).get("no_livery"):
+        return [f"finish|{hash}|{zones.NAMES.index(z)}|{materialsdata.NO_COLOR}" for z in drawn]
     d = first and next((x for x in designs(layers) if x["id"] == first.get("cur")), None)
     if not d:
         return []
@@ -605,16 +609,54 @@ def lines(car, doc, hash, folder=None):
             pairs.append(f"{bit}={paint}")
         name = d["name"].replace("|", " ")
         out.append(f"curated|{hash}|{i}|{name}|{','.join(sorted(pairs, key=lambda p: int(p.split('=')[0])))}")
-    out += start_lines(layers, doc, hash)
+    names = []
     if build:
         import pieces
         try:
             names = pieces._names(build)
         except (OSError, ValueError, KeyError):          # a finished build without that file: no outline can be switched off
             names = []
-        for zone in OUTLINE_BITS:
-            full = "carpaint zone "+zone
-            nums = [len(names)-1-k for k, n in enumerate(names) if n == full or n.startswith(full+" ")]
-            if nums:
-                out.append(f"area|{hash}|{zones.NAMES.index(zone)}|{','.join(map(str, sorted(nums)))}")
+
+    def numbers(full):
+        return sorted(len(names)-1-k for k, n in enumerate(names) if n == full or n.startswith(full+" "))
+    # the car file's own painting(s): one more row each, no color of its own. It takes a one-color drawing of the same picture off (Trackhawk)
+    own = originalpaint.names_on(layers)
+    drawn = [(z, numbers(full)) for z, full in (("hawk", "carpaint livery"), ("edge_hawk", "carpaint zone edge_hawk"))] if own else []
+    drawn = [(z, n) for z, n in drawn if n]
+    off = ",".join(f"{b}=0" for b in sorted(zones.NAMES.index(z) for z, _ in drawn))
+    out += [f"curated|{hash}|{i}|{name.replace('|', ' ')}|{off}" for i, name in enumerate(own, len(out)+1)]
+    out += start_lines(layers, doc, hash, [z for z, _ in drawn])
+    out += [f"area|{hash}|{zones.NAMES.index(z)}|{','.join(map(str, n))}" for z, n in drawn if z not in OUTLINE_BITS]
+    for zone in OUTLINE_BITS:
+        nums = numbers("carpaint zone "+zone)
+        if nums:
+            out.append(f"area|{hash}|{zones.NAMES.index(zone)}|{','.join(map(str, nums))}")
     return out
+
+
+# ---------- the build ----------
+def body(car, doc, say=print):
+    """(buildhooks) with the original paint offered, the sheets of the model that show the same picture leave the body: they are part of it
+    (drawn into its pictures), so "None" or another livery shows the plain car."""
+    signs = [str(x).lower() for x in ((doc.get("curated") or {}).get("sheets") or [])]
+    f = Path(car)/"body.glb"
+    if not signs or not f.is_file() or not originalpaint.names_on(liveries.load_layers(car)):
+        return None
+    g, b = liveries.read_glb(f)
+    gone = {i for i, m in enumerate(g.get("materials", [])) if any(re.match(r"vehicle_decal\w* "+re.escape(s)+r"(?![a-z0-9_])", str(m.get("name", "")).lower()) for s in signs)}
+    empty, changed = set(), False
+    for i, mesh in enumerate(g["meshes"]):
+        keep = [p for p in mesh["primitives"] if p.get("material") not in gone or liveries.MARK in p.get("extras", {})]
+        if len(keep) == len(mesh["primitives"]):
+            continue
+        changed = True
+        if keep:
+            mesh["primitives"] = keep
+        else:
+            empty.add(i)                                  # a part that is nothing but such a sheet: it loses its mesh (one without a surface is refused)
+    for x in g["nodes"]:
+        if x.get("mesh") in empty:
+            del x["mesh"]
+    if changed:
+        liveries.write_glb(f, g, b)
+    return None

@@ -19,12 +19,17 @@
 #include "pieces.hpp"
 #include "crashfix.hpp"
 #include "engine_sound.hpp"
+#include "setup.hpp"
+#include "stance.hpp"
 #include "tint_slots.hpp"
 #define RCB_PLUGIN
 #include "variants.hpp"
 #include "owned.hpp"
+#include "carry.hpp"
 #include <vise.hpp>
 #include <windows.h>
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -117,10 +122,11 @@ std::vector<Fit> fits;
 
 // "zones": pieces with a part number of their own (cut out by livery.py, numbered by forge.py): the 7 grille squares and the two logos.
 // The game keeps one list per car model that says which paint each part number gets; a car reads it when it is made.
-constexpr int kZones = 32;   // full: one bit each in "unsigned". The last two: mesh in the front bumper, exhaust tips (29 Dec 2026, every car). Before them the model's own rims (their part number can stand in the "rim" line, see zone_part), before it the Trackhawk's hawk itself (part 126, forge.py "hawk"); before that: grille frames 1-7 (from the front: right to left), front logo, rear logo, plates behind the mesh 1-7, outline of front logo, rear logo, door hawk, light quarters of a BMW badge front, rear (numbers shared with the Trackhawk's plates 1, 2); cars from the launcher: livery main, outline, alternates 1-3, logo alternate 2 front, rear (numbers shared with the grille)
-constexpr uint8_t kZonePart[kZones] = {110, 111, 116, 117, 119, 123, 124, 125, 106, 103, 104, 107, 108, 113, 114, 115, 132, 134, 100, 103, 104, 110, 111, 116, 117, 119, 123, 124, 126, 163, 168, 179};
+constexpr int kZones = 44;   // one bit each in a uint64_t. 32..43: the car's own named zones (zonecolors.inc, 1 Jan 2027). The last two: mesh in the front bumper, exhaust tips (29 Dec 2026, every car). Before them the model's own rims (their part number can stand in the "rim" line, see zone_part), before it the Trackhawk's hawk itself (part 126, forge.py "hawk"); before that: grille frames 1-7 (from the front: right to left), front logo, rear logo, plates behind the mesh 1-7, outline of front logo, rear logo, door hawk, light quarters of a BMW badge front, rear (numbers shared with the Trackhawk's plates 1, 2); cars from the launcher: livery main, outline, alternates 1-3, logo alternate 2 front, rear (numbers shared with the grille)
+constexpr uint8_t kZonePart[kZones] = {110, 111, 116, 117, 119, 123, 124, 125, 106, 103, 104, 107, 108, 113, 114, 115, 132, 134, 100, 103, 104, 110, 111, 116, 117, 119, 123, 124, 126, 163, 168, 179,
+    7, 9, 18, 20, 24, 29, 30, 31, 35, 36, 41, 43 /* 32..43: named zones */};
 constexpr int kHawkAt = 28, kRimAt = 29, kMeshAt = 30, kPipeAt = 31;
-constexpr unsigned kHawk = 1u << kHawkAt, kRim = 1u << kRimAt, kMesh = 1u << kMeshAt, kPipe = 1u << kPipeAt, kGrille = 0x7f, kGrilleIn = 0x7f << 9, kFront = 1u << 7, kRear = 1u << 8, kFrontEdge = 1u << 16, kRearEdge = 1u << 17, kHawkEdge = 1u << 18, kWhite = 3u << 19, kAlt2 = 3u << 26, kLogos = kFront | kRear | kFrontEdge | kRearEdge | kWhite | kAlt2;
+constexpr uint64_t kHawk = 1u << kHawkAt, kRim = 1u << kRimAt, kMesh = 1u << kMeshAt, kPipe = 1u << kPipeAt, kGrille = 0x7f, kGrilleIn = 0x7f << 9, kFront = 1u << 7, kRear = 1u << 8, kFrontEdge = 1u << 16, kRearEdge = 1u << 17, kHawkEdge = 1u << 18, kWhite = 3u << 19, kAlt2 = 3u << 26, kLogos = kFront | kRear | kFrontEdge | kRearEdge | kWhite | kAlt2;
 struct Paint2 { uint32_t kind; const char* label; };
 constexpr uint32_t kDeadBlack = 0xf39c13cb;   // the game's 0,0,0: no light comes back from it, a rim looks like a hole (28 Dec, nine blacks compared). Was our "Black" until then; a saved one becomes the glossy 13,13,13
 constexpr Paint2 kZonePaints[] = {
@@ -131,7 +137,7 @@ constexpr int kOriginal = -1, kLikeBody = -2, kNoColor = -3;   // rows of a colo
 bool black_grille(uint64_t m, int k) { return hawk_of(m) >= 0 && (kGrille >> k & 1); }   // the Trackhawk's model has one white square between the headlights: black is the start color of all seven (reported in play). Other cars get theirs from the file
 uint32_t grille_start(uint64_t m, int k) { return black_grille(m, k) ? kZonePaints[0].kind : hawk_of(m) >= 0 && (kGrilleIn >> k & 1) ? kDeadBlack : 0; }   // the plates behind the mesh: the glossy black mirrored the lamps of the shop, one square looked white. The dead black gives no light back, right for a hole
 constexpr uint32_t kLikeKind = 2;   // saved instead of a paint: "Same as Body", worked out for each car (28 Dec 2026: the paint of that moment was saved, so the logo kept it after a respray)
-struct ZoneSet { uint64_t model; unsigned zones; uint32_t kind[kZones]; };   // kind 0 = as built (the hawk's outline: like the hawk)
+struct ZoneSet { uint64_t model; uint64_t zones; uint32_t kind[kZones]; };   // kind 0 = as built (the hawk's outline: like the hawk)
 std::vector<ZoneSet> zone_sets;
 std::map<uint64_t, uint32_t> own_color;   // the paint a model came with
 // what the next color is for: bits 0-6 squares, 7 front logo, 8 rear logo; frame / inside of the squares; outline / fill of the logos
@@ -143,6 +149,11 @@ bool again = false;                      // make the car once more, because its 
 natives::Invoker inv;
 const vise_host_api_v1* host{};
 std::filesystem::path dir;
+std::string build_of(const wchar_t* file) {   // the first 16 characters of the file's SHA-256, as sha256sum writes them
+    std::ifstream f(file, std::ios::binary); const std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); unsigned char h[32]{};
+    if (all.empty() || BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, reinterpret_cast<PUCHAR>(const_cast<char*>(all.data())), ULONG(all.size()), h, sizeof h) < 0) return "unknown";
+    std::string t; for (int i = 0; i < 8; ++i) t += std::format("{:02x}", h[i]); return t;
+}
 std::atomic<int> wanted{-1}, colour{-1}, art{-1};
 bool menu_done = false, swapping = false, submitted = false;
 double wait = 0, spent = 0, poll = 0, doom = 0, look = 0; int doom_tries = 0;
@@ -190,11 +201,13 @@ void fit(NativeHandle v, uint64_t m, uint32_t picked = 0) {   // picked: rims th
 }
 // Who sits in the car. Hiding a car hides the people in it as well, and they stay hidden when they move to another car; a passenger would go with the old car when it is taken away (found 27 Dec 2026).
 constexpr uint64_t kIsVisible = 0x805BFB3500369134ULL;   // IS_ENTITY_VISIBLE(entity) -> bool
-struct Rider { NativeHandle who{}; bool seen = false; }; Rider riders[2]; double riders_left = 0, riders_wait = 0;   // the player and who sits next to them
+struct Rider { NativeHandle who{}; bool seen = false; }; Rider riders[4]; double riders_left = 0, riders_wait = 0;   // the player, who sits next to them, and the two in the back of a four door body
+std::vector<uint64_t> four_doors;   // doors|<model>|4: this body was built with real rear doors and rear seats (1 Jan 2027). No lids of ours for its doors, nobody has to get out of its back
+bool rear_seats(uint64_t m) { return std::find(four_doors.begin(), four_doors.end(), m) != four_doors.end(); }
 NativeHandle in_seat(NativeHandle v, int seat) { const auto p = inv.call<NativeHandle>(h::GET_PED_IN_VEHICLE_SEAT, v, int32_t{seat}); return exists(p) ? p : NativeHandle{}; }
-bool someone_behind(NativeHandle v) { for (int i = 1; i <= 14; ++i) if (in_seat(v, i).valid()) return true; return false; }   // 0 is the front passenger; our bodies have two seats
+bool someone_behind(NativeHandle v) { for (int i = 1; i <= 14; ++i) if (in_seat(v, i).valid()) return true; return false; }   // 0 is the front passenger; a body without a "doors" line has two seats
 constexpr uint64_t kStopNow = 0x834CDF67555CB075ULL, kLeaveCar = 0x5B6F41FD2C24319EULL;   // CLEAR_PED_TASKS_IMMEDIATELY (ped, bool, bool), TASK_LEAVE_VEHICLE (ped, car, flags, ped, u64, int)
-// Our bodies have two seats, so a new body waited until nobody sat in the back. With bodyguards of another mod in there (Vicehustling, seats 1 and 2) it waited for ever and said nothing (reported in play).
+// Bodies with two seats: a new body waited until nobody sat in the back. With bodyguards of another mod in there (seats 1 and 2) it waited for ever and said nothing (reported in play).
 // So whoever sits there is put out, each on his side of the car. The same person is not asked twice in one tick; the second way is only for a person the first one did not move.
 NativeHandle player();
 int out_of_back(NativeHandle v, bool second_way) {   // how many were asked
@@ -208,8 +221,9 @@ int out_of_back(NativeHandle v, bool second_way) {   // how many were asked
 bool anyone_in(NativeHandle v) { for (int i = -1; i <= 14; ++i) if (in_seat(v, i).valid()) return true; return false; }
 NativeHandle car();
 void note_riders(NativeHandle v) {   // called before the car is hidden; a second change can follow before the first one has shown them again
-    const Rider was[2] = {riders[0], riders[1]}; const bool open = riders_left > 0; riders[0] = {player(), false}; riders[1] = {in_seat(v, 0), false}; if (same(riders[1].who, riders[0].who)) riders[1] = {};
-    for (int i = 0; i < 2; ++i) if (riders[i].who.valid()) riders[i].seen = inv.call<bool>(kIsVisible, riders[i].who) || (open && was[i].seen && same(was[i].who, riders[i].who));
+    const Rider was[4] = {riders[0], riders[1], riders[2], riders[3]}; const bool open = riders_left > 0; riders[0] = {player(), false};
+    for (int i = 1; i < 4; ++i) { riders[i] = {in_seat(v, i - 1), false}; if (same(riders[i].who, riders[0].who)) riders[i] = {}; }
+    for (int i = 0; i < 4; ++i) if (riders[i].who.valid()) riders[i].seen = inv.call<bool>(kIsVisible, riders[i].who) || (open && was[i].seen && same(was[i].who, riders[i].who));
 }
 void show_riders(double dt) {   // showing a person has no effect while they sit in a car; showing the car shows everybody in it
     if (riders_left <= 0 || swapping) return; riders_left -= dt; if ((riders_wait -= dt) > 0) return; riders_wait = .1; const auto v = car(); if (!v.valid()) return;
@@ -272,6 +286,7 @@ uint32_t like_kind(uint64_t m) {   // "Same as Body" in the game's list for a wh
     const auto v = car(); if (v.valid() && inv.call<uint64_t>(h::GET_ENTITY_MODEL, v) == m) if (const auto k = body_kind(v)) return k;
     const auto o = own_color.find(hawk_of(m) >= 0 ? kTrackhawk : m); return o != own_color.end() ? nearest(o->second) : 0;
 }
+#include "zonecolors.inc"
 #include "finishes.inc"
 int fill_zones(uint64_t m) {
     const auto* z = zones_of(m); if (!z) return 1; const bool like = std::find(std::begin(z->kind), std::end(z->kind), kLikeKind) != std::end(z->kind); const uint32_t body = like ? like_kind(m) : 0;
@@ -285,7 +300,7 @@ int fill_zones(uint64_t m) {
         for (const auto& e : t) if (e[1] != 0xbbe2b9fdu) return 0;   // not the list we know: leave it alone
         int result = 1;
         for (int k = 0; k < kZones; ++k) if (z->zones >> k & 1) {
-            uint32_t kind = z->kind[k] ? z->kind[k] : (1u << k) == kHawkEdge && z->kind[kHawkAt] ? z->kind[kHawkAt] : grille_start(m, k) ? grille_start(m, k) : t[zone_part(m, k)][0]; if (kind == kLikeKind) kind = body ? body : t[zone_part(m, k)][0]; const uint32_t as_is = kind; kind = coat(kind, fin_of(m, k)).kind; if (!tone_of(kind)) kind = as_is; size_t n = 0; while (n < all.size() && all[n].kind != kind) ++n;
+            uint32_t kind = z->kind[k] ? z->kind[k] : (1ull << k) == kHawkEdge && z->kind[kHawkAt] ? z->kind[kHawkAt] : grille_start(m, k) ? grille_start(m, k) : t[zone_part(m, k)][0]; if (kind == kLikeKind) kind = body ? body : t[zone_part(m, k)][0]; const uint32_t as_is = kind; kind = coat(kind, fin_of(m, k)).kind; if (!tone_of(kind)) kind = as_is; size_t n = 0; while (n < all.size() && all[n].kind != kind) ++n;
             if (n == all.size()) return 0;
             const auto want = static_cast<uint16_t>(n); if (row[zone_part(m, k)] == want) continue;
             SIZE_T done = 0; if (!WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(rows + 2ull * zone_part(m, k)), &want, 2, &done)) return 0;
@@ -349,7 +364,8 @@ void load_bodies() {
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         std::vector<std::string> c; std::istringstream in(line); for (std::string x; std::getline(in, x, '|');) c.push_back(x);
-        if (surface_row(c) || finish_row(c) || tough_row(c) || rcb::engine_sound::row(c) || glow_row(c) || rim_row(c) || rcb::laser::line(line) || rcb::look_line(line) || look_row(c) || inside_row(c) || lid_row(c) || pane_row(c)) continue;
+        if (surface_row(c) || finish_row(c) || tough_row(c) || rcb::setup::book.row(c) || rcb::engine_sound::row(c) || glow_row(c) || rim_row(c) || rcb::laser::line(line) || rcb::look_line(line) || look_row(c) || inside_row(c) || lid_row(c) || pane_row(c) || zonecolor_row(c)) continue;
+        if (c.size() >= 3 && c[0] == "doors") { if (hex(c[1]) && c[2] == "4" && four_doors.size() < 512) four_doors.push_back(hex(c[1])); continue; }
         if (c.size() >= 3 && c[0] == "color") { own_color[hex(c[1])] = static_cast<uint32_t>(hex(c[2])); continue; }   // color|<model>|<paint>: the color the model came with
         if (c.size() >= 2 && c[0] == "enginesound") { engine_sounds = c[1] == "on"; continue; }   // enginesound|on: our cars sound like the GTA 6 car they belong to
         const bool body = c.size() >= 7 && c[0] == "body", car = c.size() >= 4 && c[0] == "host";
@@ -361,8 +377,9 @@ void load_bodies() {
         bodies.push_back({hex(c[1]), c[5], c[6], g, false});
         Fit w{hex(c[1]), {}}; std::istringstream items(c[3]); int n = 0; for (std::string x; n < 4 && std::getline(items, x, ',');) w.items[n++] = static_cast<uint32_t>(hex(x));
         if (w.items[0]) fits.push_back(w);
-        if (const auto z = static_cast<unsigned>(hex(c[4]) & ((1ull << kZones) - 1))) zone_sets.push_back({hex(c[1]), z, {}});
+        if (const auto z = hex(c[4]) & ((1ull << kZones) - 1)) zone_sets.push_back({hex(c[1]), z, {}});
     }
+    std::erase_if(rcb::lids::all, [](const auto& l) { return (l.role == 1 || l.role == 2) && rear_seats(l.model); });   // an old line must not turn a real door's joint
     say(std::to_string(bodies.size()) + " cars in the list");
 }
 void load_zones() {
@@ -370,7 +387,7 @@ void load_zones() {
     while (std::getline(f, line)) { std::istringstream in(line); uint64_t m = 0; in >> std::hex >> m; if (!m) continue; auto* z = zones_of(m); if (!z) { if (!line.empty() && line.back() == '\r') line.pop_back(); other_zones.push_back(line); continue; }
         for (int i = 0; i < kZones; ++i) { uint32_t v = 0; if (!(in >> v)) break; if (v == kDeadBlack) v = kZonePaints[0].kind;
             // a paint no page offers was "Same as Body" of an older version; only the hawk could get others (menu)
-            if (v && v != kLikeKind && !(z->model == kTrackhawk && (i == kHawkAt || 1u << i == kHawkEdge)) && std::none_of(std::begin(kZonePaints), std::end(kZonePaints), [&](const auto& x) { return x.kind == v; })) v = kLikeKind;
+            if (v && v != kLikeKind && !(z->model == kTrackhawk && (i == kHawkAt || 1ull << i == kHawkEdge)) && std::none_of(std::begin(kZonePaints), std::end(kZonePaints), [&](const auto& x) { return x.kind == v; })) v = kLikeKind;
             z->kind[i] = v; } }
 }
 // Bought upgrades (a fresh car has none): engine, intake, induction, transmission, boost, tint of the lights and the windows. Each family of engines has its own
@@ -380,6 +397,25 @@ constexpr uint32_t kUpgrades[] = {0x1324c9da, 0xba5dedee, 0xda2aa669, 0x03bc4fb4
     0x2709d15c /*spacing*/, 0x45331854, 0x7c20a488, 0x22102152 /*camber*/, 0xf75a745a, 0x96c92330, 0x17937b6a /*tyre wall*/, 0xe8cb93ed, 0x892f1b11 /*tread*/, 0xfb87b9b9, 0xfb1f80ff /*handling*/, 0x53c722e4 /*rim offset, front*/, 0x3db98196, 0x9ff02482, 0xfd903eb7 /*two small ones each kit has; the third of them our bodies refuse, see ownbody.hpp*/};
 constexpr bool kit_part(uint32_t s) { return s != kLights && s != kTint && std::find(kUpgrades + 7, std::end(kUpgrades), s) != std::end(kUpgrades); }
 struct Upgrade { uint32_t slot, item; unsigned step, steps; }; std::vector<Upgrade> upgrades;
+namespace carry = rcb::carry;
+// everything the car shop sells is either carried to a new car or kept off our cars on purpose (carry.hpp)
+constexpr bool carried(uint32_t s) {
+    for (const auto x : kSlots) if (x == s) return true; for (const auto x : kUpgrades) if (x == s) return true;
+    return carry::extra(s) || rcb::shop::own::hidden(s) || s == 0x8a4a3454 /*race_prep: a kit is a list of parts and never on the car*/ || s == 0xa239ac32 /*plate picture: carry_plate*/;
+}
+constexpr bool all_carried() { for (const auto s : carry::kSold) if (!carried(s)) return false; return true; }
+static_assert(all_carried(), "the shop sells a place that a change of the body would lose");
+constexpr bool only_extra() { for (const auto s : carry::kExtra) { for (const auto x : kSlots) if (x == s) return false; for (const auto x : kUpgrades) if (x == s) return false; if (rcb::shop::own::hidden(s)) return false; } return true; }
+static_assert(only_extra(), "a place of carry::kExtra has rules of its own already");
+carry::Worn extras;   // start(): the parts in carry::kExtra for the new car
+carry::Worn extras_on(NativeHandle v) { carry::Worn t; for (const auto s : carry::kExtra) if (const auto i = uint32_t(worn(v, s)); !carry::none(i) && !carry::never_sold(i)) t.push_back({s, i}); return t; }
+void put_extras(NativeHandle v) {
+    std::string t; for (const auto& [slot, item] : extras) { if (uint32_t(worn(v, slot)) == item) continue;
+        if (!rcb::shop::sells(v.lo, v.hi, slot, item)) { t += std::format(" ({:08x} is not for this car)", item); continue; }
+        inv.call<void>(h::SET_VEHICLE_MOD_ADD, v, item, false); t += std::format(" {:08x}", item); }
+    if (!t.empty()) say("parts kept:" + t);
+}
+bool shop_visit = false;   // a page of ours was open in the shop and what was bought is not yet worked through (shop_tick): the car may still wear the parts that stand in for our rows
 // A stolen car carries a tracker, a car of your own does not. A fresh car always has one, and with it the shop would treat your car as stolen: so the new body gets what the old one had.
 constexpr uint32_t kTracker = 0x8c570222; uint32_t tracker = 0; bool tracker_known = false, untracked = false;
 void note_upgrades(NativeHandle v, bool ours) {   // ours: it wears one of our bodies (a game car's own tread and handling stay with it)
@@ -432,7 +468,8 @@ void start(uint64_t m, bool replace, bool refresh, NativeHandle of, const Kept* 
             if (!paint[3] || paint[3] == ~0u || (factory_finish(paint[3]) && !flakes)) paint[3] = kPlainFinish; }
         if (const auto c = own_color.find(m); !one_shape(now, m) && c != own_color.end()) { paint[0] = c->second; paint[3] = kPlainFinish; for (const size_t i : {size_t{20}, size_t{21}}) paint[i] = 0; }   // a new body comes in the color of its model; after that it can be painted
     }
-    if (replace) { const auto before = inv.call<uint64_t>(h::GET_ENTITY_MODEL, v); note_upgrades(v, !is_stock(before) && one_shape(before, m)); } else upgrades.clear();
+    if (replace) { const auto before = inv.call<uint64_t>(h::GET_ENTITY_MODEL, v); note_upgrades(v, !is_stock(before) && one_shape(before, m)); extras = extras_on(v); } else upgrades.clear(), extras.clear();
+    std::erase_if(upgrades, [](const Upgrade& u) { return carry::never_sold(u.item); });
     const auto was = replace ? inv.call<uint64_t>(h::GET_ENTITY_MODEL, v) : 0; kept_before(replace ? v : NativeHandle{}, was, m, look);
     if (replace && !look && !is_stock(was) && m == moving_base && !moving_first.empty()) if (const auto c = own_color.find(was); c != own_color.end() && paint[0] == c->second && (paint[3] == kPlainFinish || factory_finish(paint[3])))
         for (size_t i = 0; i < std::size(kSlots); ++i) if (is_paint_slot(i)) paint[i] = 0;   // our body was never painted: the game's car gets its own color back with its parts
@@ -468,7 +505,7 @@ void step(double dt) {
     wait = .1;
     if (!submitted) {
         if (!inv.call<bool>(h::HAS_MODEL_LOADED, model)) return;
-        if (exists(old_car) && someone_behind(old_car) && back_tries < 12) { if (const int n = out_of_back(old_car, back_tries >= 4); !back_tries++) say(std::format("{} in the back got out: this body has two seats", n)); return; }   // looked at again in a tenth of a second
+        if (!rear_seats(model) && exists(old_car) && someone_behind(old_car) && back_tries < 12) { if (const int n = out_of_back(old_car, back_tries >= 4); !back_tries++) say(std::format("{} in the back got out: this body has two seats", n)); return; }   // looked at again in a tenth of a second
         if (!sc::snapshot_vehicle_pool(before)) return stop("vehicle list not readable", true);
         if (exists(old_car) && same(old_car, car())) note_riders(old_car);
         hide_old(true);
@@ -490,12 +527,12 @@ void step(double dt) {
     fit(made, model, paint[5] != ~0u ? paint[5] : 0);
     if (is_stock(model) && old_car.valid() && model == moving_base && put_first(made, moving_first, true)) first_check = {made, moving_first, 3, .7};
     for (auto item : paint) if (item && item != ~0u) inv.call<void>(h::SET_VEHICLE_MOD_ADD, made, item, false);
-    put_upgrades(made, !is_stock(model)); rims_made(made, model, paint[5]);
+    put_upgrades(made, !is_stock(model)); put_extras(made); rims_made(made, model, paint[5]);
     const bool sat = old_car.valid() && same(old_car, car());   // a car that was brought to the player is changed where it stands
     const auto was_car = old_car; kept_after(made, old_car, model);
     if (sat) {
         inv.call<void>(h::TASK_WARP_PED_INTO_VEHICLE, player(), made, int32_t{-1});
-        if (exists(riders[1].who)) { inv.call<void>(h::TASK_WARP_PED_INTO_VEHICLE, riders[1].who, made, int32_t{0}); say("the passenger comes along"); }
+        for (int i = 1; i < (rear_seats(model) ? 4 : 2); ++i) if (exists(riders[i].who)) { inv.call<void>(h::TASK_WARP_PED_INTO_VEHICLE, riders[i].who, made, int32_t{i - 1}); say(i == 1 ? "the passenger comes along" : "someone in the back comes along"); }
         riders_left = 3; riders_wait = 0; }
     if (old_car.valid()) {
         inv.call<void>(h::SET_ENTITY_AS_MISSION_ENTITY, old_car, true, true);
@@ -512,19 +549,22 @@ int spin_left = 0;
 #endif
 void repaint(int i);
 void relivery(int i);
-void rezone(unsigned which, int i);
+void rezone(uint64_t which, int i);
 void refront(int i);
 std::string show(vise::Vec3 v) { std::ostringstream o; o.precision(4); o << v.x << ' ' << v.y << ' ' << v.z; return o.str(); }
 extern rcb::LampTune lamp; extern long long lamp_ticks, lamp_sets; extern int lamp_last;
 // ---- our pages in the game's car mod shops ("Pro Builds") ----
 namespace shop = rcb::shop;
 enum PageId { kPgVariant, kPgLivery, kPgLvMain, kPgLvEdge, kPgLvAlt1, kPgLvAlt2, kPgLvAlt3, kPgShape, kPgMain, kPgRear, kPgEdge, kPgAlt1, kPgAlt2, kPgGrille, kPgSquare1, kPgSquare7 = kPgSquare1 + 6, kPgHead, kPgOne, kPgTail, kPgGlassF, kPgGlassR, kPgSeats, kPgDash, kPgTrim, kPgLaser, kPgLaserColor, kPgLaserClear, kPgFrontTint, kPgRims, kPgRimColor, kPgMesh, kPgPipe,
-    kPgRearEdge, kPgRearAlt1, kPgRearAlt2, kPgCurated, kPgLvMainMat, kPgLvEdgeMat, kPgLvAltMat, kPgFrontMat, kPgFrontEdgeMat, kPgRearMat, kPgRearEdgeMat, kPgGrilleMat, kPgRimMat, kPgMeshMat, kPgPipeMat, kPgSeatMat, kPgDashMat, kPgTrimMat, kPgCount };   // new pages only at the end: from kPgHead to kPgRims the numbers are what is saved (LookId); a new page of that kind needs a table of its own there (place_in). The order on screen is kOrder
-struct PageInfo { const char* name; const char* hint; int camera; unsigned zones; unsigned mat = 0; };   // camera: 0 whole car, 1 front, 2 back; zones: the pieces a color page colors; mat: the pieces a "Material" page gives their finish
+    kPgRearEdge, kPgRearAlt1, kPgRearAlt2, kPgCurated, kPgLvMainMat, kPgLvEdgeMat, kPgLvAltMat, kPgFrontMat, kPgFrontEdgeMat, kPgRearMat, kPgRearEdgeMat, kPgGrilleMat, kPgRimMat, kPgMeshMat, kPgPipeMat, kPgSeatMat, kPgDashMat, kPgTrimMat,
+    kPgZone1, kPgZone8 = kPgZone1 + kNamedPages - 1, kPgZoneMat1, kPgZoneMat8 = kPgZoneMat1 + kNamedPages - 1,
+    kPgSetup1, kPgSetupLast = kPgSetup1 + rcb::setup::kN - 1, kPgCount };   // new pages only at the end: from kPgHead to kPgRims the numbers are what is saved (LookId); a new page of that kind needs a table of its own there (place_in). The order on screen is kOrder
+struct PageInfo { const char* name; const char* hint; int camera; uint64_t zones; uint64_t mat = 0; };   // camera: 0 whole car, 1 front, 2 back; zones: the pieces a color page colors; mat: the pieces a "Material" page gives their finish
 constexpr const char* kSoon = "Counts for every car of this kind.";
 constexpr const char* kNow = "Counts for every car of this kind.";
 constexpr const char* kSquare = "Seen from the front, square 1 is on the left.";
 constexpr const char* kMat = "The color stays, only its surface changes.";
+constexpr const char* kSurfaceHint = "A finish for the paint, or carbon and other materials in its place.";
 constexpr PageInfo kPageInfo[kPgCount] = {{"Variants", "The car gets this body as soon as you drive out of the shop. Whoever sits in the back gets out.", 0, 0},
     {"Custom Livery", kSoon, 0, 0}, {"Custom Livery Main Color", kSoon, 2, 1u << 21 | kHawk}, {"Custom Livery Outline Color", kSoon, 2, 1u << 22 | kHawkEdge}, {"Custom Livery Alternate Color 1", kSoon, 2, 1u << 23}, {"Custom Livery Alternate Color 2", kSoon, 2, 1u << 24}, {"Custom Livery Alternate Color 3", kSoon, 2, 1u << 25},
     {"Custom Brand Logo", kSoon, 1, 0}, {"Front Logo Main Color", "Only the logo at the front.", 1, kFront}, {"Rear Logo Main Color", "Only the logo at the back.", 2, kRear},
@@ -539,14 +579,35 @@ constexpr PageInfo kPageInfo[kPgCount] = {{"Variants", "The car gets this body a
     {"Custom Livery Main Material", kMat, 2, 0, 1u << 21 | kHawk}, {"Custom Livery Outline Material", kMat, 2, 0, 1u << 22 | kHawkEdge}, {"Custom Livery Alternate Material", kMat, 2, 0, 7u << 23},
     {"Front Logo Material", kMat, 1, 0, kFront | 1u << 19 | 1u << 26}, {"Front Logo Outline Material", kMat, 1, 0, kFrontEdge}, {"Rear Logo Material", kMat, 2, 0, kRear | 1u << 20 | 1u << 27}, {"Rear Logo Outline Material", kMat, 2, 0, kRearEdge},
     {"Grille Material", kMat, 1, 0, kGrille}, {"Rim Material", kMat, 1, 0, kRim}, {"Front Bumper Grille Material", kMat, 1, 0, kMesh}, {"Exhaust Material", kMat, 2, 0, kPipe},
-    {"Seat Material", kMat, 1, 0}, {"Dashboard Material", kMat, 1, 0}, {"Interior Trim Material", kMat, 1, 0}};
+    {"Seat Material", kMat, 1, 0}, {"Dashboard Material", kMat, 1, 0}, {"Interior Trim Material", kMat, 1, 0},
+    // the named zones: their names and zone bits come from the car (zonecolors.inc)
+    {"Part 1 Color", kNow, 1, 0}, {"Part 2 Color", kNow, 1, 0}, {"Part 3 Color", kNow, 1, 0}, {"Part 4 Color", kNow, 1, 0}, {"Part 5 Color", kNow, 1, 0}, {"Part 6 Color", kNow, 1, 0}, {"Part 7 Color", kNow, 1, 0}, {"Part 8 Color", kNow, 1, 0},
+    {"Part 1 Material", kSurfaceHint, 1, 0}, {"Part 2 Material", kSurfaceHint, 1, 0}, {"Part 3 Material", kSurfaceHint, 1, 0}, {"Part 4 Material", kSurfaceHint, 1, 0}, {"Part 5 Material", kSurfaceHint, 1, 0}, {"Part 6 Material", kSurfaceHint, 1, 0}, {"Part 7 Material", kSurfaceHint, 1, 0}, {"Part 8 Material", kSurfaceHint, 1, 0},
+#define SETUP_PAGE(i) {rcb::setup::kItems[i].name, rcb::setup::kItems[i].hint, rcb::setup::kItems[i].camera, 0}
+    SETUP_PAGE(0), SETUP_PAGE(1), SETUP_PAGE(2), SETUP_PAGE(3), SETUP_PAGE(4), SETUP_PAGE(5), SETUP_PAGE(6), SETUP_PAGE(7), SETUP_PAGE(8), SETUP_PAGE(9), SETUP_PAGE(10), SETUP_PAGE(11), SETUP_PAGE(12), SETUP_PAGE(13), SETUP_PAGE(14), SETUP_PAGE(15), SETUP_PAGE(16)};   // setup.hpp
+static_assert(rcb::setup::kN == 17, "a page for each item, here and in kOrder");
+#define SETUP_ORDER(i) PageId(kPgSetup1 + rcb::setup::i)
 // the order of our tiles in the shop: a color and its material next to each other
-constexpr PageId kOrder[] = {kPgVariant, kPgCurated, kPgLivery, kPgLvMain, kPgLvMainMat, kPgLvEdge, kPgLvEdgeMat, kPgLvAlt1, kPgLvAlt2, kPgLvAlt3, kPgLvAltMat, kPgShape, kPgMain, kPgAlt1, kPgAlt2, kPgFrontMat, kPgEdge, kPgFrontEdgeMat,
+constexpr PageId kOrder[] = {kPgVariant,
+    SETUP_ORDER(kHeightF), SETUP_ORDER(kHeightR), SETUP_ORDER(kTiltF), SETUP_ORDER(kTiltR), SETUP_ORDER(kTrackF), SETUP_ORDER(kTrackR), SETUP_ORDER(kSound), SETUP_ORDER(kPower), SETUP_ORDER(kSpeed), SETUP_ORDER(kGrip),
+    kPgZone1, kPgZoneMat1, PageId(kPgZone1 + 1), PageId(kPgZoneMat1 + 1), PageId(kPgZone1 + 2), PageId(kPgZoneMat1 + 2), PageId(kPgZone1 + 3), PageId(kPgZoneMat1 + 3),
+    PageId(kPgZone1 + 4), PageId(kPgZoneMat1 + 4), PageId(kPgZone1 + 5), PageId(kPgZoneMat1 + 5), PageId(kPgZone1 + 6), PageId(kPgZoneMat1 + 6), kPgZone8, kPgZoneMat8,
+    kPgCurated, kPgLivery, kPgLvMain, kPgLvMainMat, kPgLvEdge, kPgLvEdgeMat, kPgLvAlt1, kPgLvAlt2, kPgLvAlt3, kPgLvAltMat, kPgShape, kPgMain, kPgAlt1, kPgAlt2, kPgFrontMat, kPgEdge, kPgFrontEdgeMat,
     kPgRear, kPgRearAlt1, kPgRearAlt2, kPgRearMat, kPgRearEdge, kPgRearEdgeMat, kPgMesh, kPgMeshMat, kPgGrille, kPgGrilleMat, kPgSquare1, PageId(kPgSquare1 + 1), PageId(kPgSquare1 + 2), PageId(kPgSquare1 + 3), PageId(kPgSquare1 + 4), PageId(kPgSquare1 + 5), kPgSquare7,
-    kPgHead, kPgOne, kPgFrontTint, kPgTail, kPgGlassF, kPgGlassR, kPgSeats, kPgSeatMat, kPgDash, kPgDashMat, kPgTrim, kPgTrimMat, kPgLaser, kPgLaserColor, kPgLaserClear, kPgRims, kPgRimColor, kPgRimMat, kPgPipe, kPgPipeMat};
-static_assert(std::size(kOrder) == kPgCount && [] { uint64_t seen = 0; for (const auto p : kOrder) seen |= uint64_t{1} << p; return seen == (uint64_t{1} << kPgCount) - 1; }(), "kOrder holds every page once");
+    kPgHead, SETUP_ORDER(kGlow), kPgOne, kPgFrontTint, kPgTail, kPgGlassF, kPgGlassR, kPgSeats, kPgSeatMat, kPgDash, kPgDashMat, kPgTrim, kPgTrimMat, kPgLaser, kPgLaserColor, kPgLaserClear, kPgRims, kPgRimColor, kPgRimMat, kPgPipe, kPgPipeMat,
+    SETUP_ORDER(kBody), SETUP_ORDER(kEngine), SETUP_ORDER(kDoors), SETUP_ORDER(kWheels), SETUP_ORDER(kTyres), SETUP_ORDER(kLamps)};
+static_assert(std::size(kOrder) == kPgCount && [] { bool once[kPgCount]{}; for (const auto p : kOrder) { if (once[p]) return false; once[p] = true; } return true; }(), "kOrder holds every page once");
+constexpr bool zone_color_page(int p) { return p >= kPgZone1 && p <= kPgZone8; }
+constexpr bool zone_mat_page(int p) { return p >= kPgZoneMat1 && p <= kPgZoneMat8; }
+const ZoneName* named_zone(uint64_t m, int slot) {   // the slot-th of the car's named zones, in the order of the bits; nullptr = it has fewer
+    const auto* z = zones_of(m); if (!z) return nullptr;
+    for (int bit = kNamedBit; bit < kNamedBit + kNamedBits; ++bit) if (z->zones >> bit & 1) for (const auto& n : zone_names) if (n.bit == bit && finish_key(n.model) == finish_key(m)) { if (!slot--) return &n; break; }
+    return nullptr;
+}
+uint64_t page_zones(uint64_t m, int p) { if (!zone_color_page(p)) return kPageInfo[p].zones; const auto* n = named_zone(m, p - kPgZone1); return n ? 1ull << n->bit : 0; }
+uint64_t page_mat(uint64_t m, int p) { if (!zone_mat_page(p)) return kPageInfo[p].mat; const auto* n = named_zone(m, p - kPgZoneMat1); return n ? 1ull << n->bit : 0; }
 constexpr bool outline_page(int p) { return p == kPgLvEdge || p == kPgEdge || p == kPgRearEdge; }   // these have "No Outline"
-bool squares(unsigned zones) { return (zones & kGrille) & ((zones & kGrille) - 1); }   // seven outlines between the headlights (Jeep); other cars have one main grille
+bool squares(uint64_t zones) { return (zones & kGrille) & ((zones & kGrille) - 1); }   // seven outlines between the headlights (Jeep); other cars have one main grille
 const char* page_name(int p);
 static_assert(kPgCount <= shop::kP && kPgFrontTint - kPgHead == kFrontTint && kPgRims - kPgHead == kRimPick && kPgRims - kPgHead + 1 == kLooksN);
 struct RowInfo { std::string text; int value; }; std::vector<RowInfo> shop_page[kPgCount];   // the rows of each page for the car I sit in; "Variants": value = number in bodies
@@ -554,6 +615,7 @@ int shop_state = 0;       // 0 not tried, 1 in, -1 not possible here
 double shop_wait = 0, out_for = 0, pick_wait = 0; uint64_t shop_model = 0; int picked_row = -1, test_page = 0; NativeHandle picked_car{};   // picked_car: what was bought belongs to this one
 struct Job { int page, value; uint32_t at = 0; }; std::vector<Job> jobs;   // what was bought in the shop, done after the body
 constexpr uint32_t kOldSlots[] = {kLights, kTint, kFrontWindow, kRearWindow}; uint32_t old_part[std::size(kOldSlots)]{};   // what the car had in the places the stand-ins use
+#include "setup.inc"
 std::map<uint32_t, std::string> own_words;   // what the borrowed texts say in the game
 bool names_ok = true; unsigned words_used = 0;
 // Own texts (29 Dec 2026): numbers of our own (shop::kOwn) get their words from VISE::_TEXT_SET. It keeps a copy of each text for the whole session, also when a game is loaded. Limits: 255 bytes, no control characters, 512 numbers.
@@ -583,7 +645,8 @@ int text_way_now() {   // the one place that decides: 1 own texts, -1 borrowed o
     for (unsigned i = 1; i < shop::kOwnN; ++i) if (has(shop::kOwn.at[i])) return done(-1, std::format("the game has a text with our number {}", i));
     return done(1, std::format("VISE::_TEXT_SET, {} ms after the first try, {}", tried, why));
 }
-const char* page_name(int p) { const auto* z = p == kPgGrille || p == kPgGrilleMat ? zones_of(shop_model) : nullptr; return z && squares(z->zones) ? p == kPgGrille ? "Headlight Grille Outline, All" : "Headlight Grille Outline Material" : kPageInfo[p].name; }
+const char* page_name(int p) { if (zone_color_page(p) || zone_mat_page(p)) { static std::string name[2 * kNamedPages]; const bool mat = zone_mat_page(p); const int slot = p - (mat ? kPgZoneMat1 : kPgZone1); auto& t = name[slot + (mat ? kNamedPages : 0)]; const auto* n = named_zone(shop_model, slot); if (n) { std::string base = n->name; if (base.size() > 6 && !_stricmp(base.c_str() + base.size() - 6, " Color")) base.resize(base.size() - 6); t = base + (mat ? " Material" : " Color"); } else t = kPageInfo[p].name; return t.c_str(); }   // "Secondary Color" -> pages "Secondary Color", "Secondary Material"
+    const auto* z = p == kPgGrille || p == kPgGrilleMat ? zones_of(shop_model) : nullptr; return z && squares(z->zones) ? p == kPgGrille ? "Headlight Grille Outline, All" : "Headlight Grille Outline Material" : kPageInfo[p].name; }
 void shop_names() {   // our words into the borrowed texts; the game has its texts only some time after the start, so this is tried again until it works
     const bool own = shop::text_way == 1; bool ok = true; const auto set = [&](uint32_t label, const char* words) { if (own) { want_text(label, words); return; }
         if (!own_words.count(label)) { char t[128]{}; inv.call<int32_t>(shop::kTextGet, label, static_cast<char*>(t), int32_t{127}); own_words[label] = t; }
@@ -631,6 +694,8 @@ bool under(int p, int parent) { return parent == kPgGrille && p >= kPgSquare1 &&
 int row_with(int p, int value) { for (int r = 0; r < static_cast<int>(shop_page[p].size()); ++r) if (shop_page[p][r].value == value) return r; return -1; }
 int livery_named(uint64_t m, const std::string& name) { int n = 0; for (const auto& p : pieces) if (p.model == m && p.kind == 0) { if (p.name == name) return n; ++n; } return -1; }
 const Curated* curated_piece(uint64_t m, int i) { if (i < 0) return nullptr; const auto name = piece_name(m, 0, i); if (!name.empty()) for (const auto& u : curated) if (u.model == m && u.name == name) return &u; return nullptr; }   // the curated livery this piece belongs to
+// What the curated livery of this piece hides (paint 0 in its line: the Trackhawk's hawk under "Original paint"); it comes back when the livery is left
+uint64_t curated_hides(uint64_t m, int piece) { uint64_t bits = 0; if (const auto* u = curated_piece(m, piece)) for (const auto& [bit, paint] : u->sets) if (!paint) bits |= 1ull << bit; return bits; }
 bool own_liveries(uint64_t m) { for (const auto& p : pieces) if (p.model == m && p.kind == 0 && std::none_of(curated.begin(), curated.end(), [&](const auto& u) { return u.model == m && u.name == p.name; })) return true; return false; }
 void curated_rows(uint64_t m, int (&now)[kPgCount]) {   // "Curated Liveries": the first row "None"
     auto& l = shop_page[kPgCurated]; const auto own = choice_of(m); const auto* on = curated_piece(m, own.piece[0]);
@@ -639,8 +704,10 @@ void curated_rows(uint64_t m, int (&now)[kPgCount]) {   // "Curated Liveries": t
 }
 void material_rows(uint64_t m, int (&now)[kPgCount]) {   // "... Material": the finishes a color can have; the color itself stays
     if (live_state < 0) return; const auto fill = [](int p) { for (int f = 0; f < kFinishes; ++f) shop_page[p].push_back({std::string_view(kFinishNames[f]) == "Matte" ? "Matte Black" : kFinishNames[f], f});   /* the game has a matte paint only in black */ };
-    if (const auto* z = zones_of(m)) for (int p = kPgLvMainMat; p <= kPgPipeMat; ++p) if (const unsigned mine = z->zones & kPageInfo[p].mat) { if (p == kPgRimMat && !rims_can()) continue; if (hawk_of(m) >= kFronts && (p == kPgLvMainMat || p == kPgLvEdgeMat)) continue;   // the Trackhawk without its hawk
+    if (const auto* z = zones_of(m)) for (int p = kPgLvMainMat; p <= kPgPipeMat; ++p) if (const uint64_t mine = z->zones & kPageInfo[p].mat) { if (p == kPgRimMat && !rims_can()) continue; if (hawk_of(m) >= kFronts && (p == kPgLvMainMat || p == kPgLvEdgeMat)) continue;   // the Trackhawk without its hawk
         int f = -2; for (int k = 0; k < kZones; ++k) if (mine >> k & 1) { const int x = fin_of(m, k); f = f == -2 || f == x ? x : -1; } fill(p); now[p] = f; }
+    for (int slot = 0; slot < kNamedPages; ++slot) if (const auto* n = named_zone(m, slot)) { const int p = kPgZoneMat1 + slot; fill(p); now[p] = fin_of(m, n->bit); const int on = surface_of(m, n->bit);
+        for (int s = 1; s < kSurfaceN; ++s) for (const auto& x : surfaces) if (finish_key(x.model) == finish_key(m) && x.bit == n->bit && x.surface == s) { if (on == s) now[p] = static_cast<int>(shop_page[p].size()); shop_page[p].push_back({kSurfaces[s], kSurfaceRow + s}); break; } }
     if (const auto* in = live_state == 1 ? inside_of(m) : nullptr) for (int i = 0; i < 3; ++i) if (in->color[i]) { fill(kPgSeatMat + i); now[kPgSeatMat + i] = in_fin_of(m, i); }
 }
 void also_rows(uint64_t m) {   // after the rows: what a curated livery, or a livery of one's own, sets on the other pages in the moment it is bought
@@ -651,7 +718,7 @@ void also_rows(uint64_t m) {   // after the rows: what a curated livery, or a li
     for (int r = 0; r < static_cast<int>(cur.size()) && r < static_cast<int>(shop::kRows); ++r) { auto& to = shop::also_row[0][r];
         if (!liv.empty() && own_liveries(m)) to[kPgLivery] = static_cast<int8_t>(cur[r].value < 0 ? static_cast<int>(liv.size()) - 1 : -1);
         if (cur[r].value < 0 || !z) continue; const auto& u = curated[cur[r].value];
-        for (int p = 0; p < kPgCount; ++p) { if (shop_page[p].empty()) continue; const unsigned color = z->zones & kPageInfo[p].zones, mat = z->zones & kPageInfo[p].mat; if (!color && !mat) continue;
+        for (int p = 0; p < kPgCount; ++p) { if (shop_page[p].empty()) continue; const uint64_t color = z->zones & page_zones(m, p), mat = z->zones & page_mat(m, p); if (!color && !mat) continue;
             int want = -2; for (const auto& [bit, paint] : u.sets) { if (!((color | mat) >> bit & 1)) continue; uint32_t kind = 0; int f = 0, row = -1; if (paint) split_paint(paint, kind, f);
                 if (mat) { if (!paint) continue; row = row_with(p, f); } else if (!paint) row = row_with(p, kNoColor); else { for (int c = 0; c < static_cast<int>(std::size(kZonePaints)); ++c) if (kZonePaints[c].kind == kind) row = row_with(p, c); }
                 want = want == -2 || want == row ? row : -1; }
@@ -670,10 +737,10 @@ void shop_rows(uint64_t m) {   // what this car can get
     if (variants.size() < 2) variants.clear();
     if (const auto* z = zones_of(m)) {
         const int hawk = hawk_of(m);
-        for (int p = 0; p < kPgCount; ++p) if (const unsigned mine = z->zones & kPageInfo[p].zones) { if (hawk >= kFronts && (p == kPgLvMain || p == kPgLvEdge)) continue; if (p >= kPgSquare1 && p <= kPgSquare7 && !squares(z->zones)) continue; if (p == kPgRimColor && !rims_can()) continue;
+        for (int p = 0; p < kPgCount; ++p) if (const uint64_t mine = z->zones & page_zones(m, p)) { if (hawk >= kFronts && (p == kPgLvMain || p == kPgLvEdge)) continue; if (p >= kPgSquare1 && p <= kPgSquare7 && !squares(z->zones)) continue; if (p == kPgRimColor && !rims_can()) continue;
             uint32_t kind = 0; bool first = true, one = true; for (int k = 0; k < kZones; ++k) if (mine >> k & 1) { const uint32_t here = z->kind[k] ? z->kind[k] : black_grille(m, k) ? kZonePaints[0].kind : 0; if (first) kind = here; else one &= kind == here; first = false; } bool plain = hawk >= 0 && (mine & kGrille); if (mine & (kMesh | kPipe)) if (const auto b = built_as.find(m); b != built_as.end()) { const uint32_t made = b->second.kind[mine & kMesh ? kMeshAt : kPipeAt]; if (std::any_of(std::begin(kZonePaints), std::end(kZonePaints), [&](const auto& x) { return x.kind == made; })) { plain = true; if (!kind) kind = made; } }   // the start color is one of the rows: "Applied" stands there, no second row for the same color
-            const bool none = outline_page(p) && can_hide(m, mine); add_colors(p, kind, now[p], !plain, none); if (!one) now[p] = -1;   // pieces in several colors: no row is "Applied"
-            if (const unsigned gone = outline_page(p) ? hidden_of(m) & mine : 0u) now[p] = none && gone == mine ? 0 : -1; }
+            const bool none = (outline_page(p) || (zone_color_page(p) && starts_hidden(m, mine))) && can_hide(m, mine); add_colors(p, kind, now[p], !plain, none); if (!one) now[p] = -1;   // pieces in several colors: no row is "Applied"
+            if (const uint64_t gone = outline_page(p) || zone_color_page(p) ? hidden_of(m) & mine : 0u) now[p] = none && gone == mine ? 0 : -1; }
         if (hawk >= 0) { shop_page[kPgShape] = {{"Jeep Letters", 0}, {"Trackhawk Wings", 1}, {"No Logo", 2}}; now[kPgShape] = hawk % kFronts;
             shop_page[kPgLivery] = {{"Hawk", 1}, {"No Livery", 0}}; now[kPgLivery] = hawk < kFronts ? 0 : 1;
         }
@@ -696,7 +763,7 @@ void shop_rows(uint64_t m) {   // what this car can get
         if (l.empty()) { if (!k && hawk_of(m) < 0) shop_page[p].clear(); continue; }   // only curated ones: no page of one's own
         if (const char* none = k ? "No Logo" : "No Livery"; l.back().text != none) l.push_back({none, kNoPiece});
         shop_page[p] = std::move(l); const int at = own.piece[k] >= 0 && own.piece[k] < n ? row_with(p, own.piece[k]) : -1; now[p] = at >= 0 ? at : curated_on ? -1 : int(shop_page[p].size()) - 1; }
-    curated_rows(m, now); material_rows(m, now);
+    curated_rows(m, now); material_rows(m, now); setup_rows(m, now);
 #ifdef RCB_TEST
     if (test_page) { for (auto& l : shop_page) l.clear(); unsigned i = 0; for (int p = 0; p < kPgCount && i < shop::kParts; ++p) for (unsigned r = 0; r < shop::kRows && i < shop::kParts; ++r, ++i) shop_page[p].push_back({"#" + std::to_string(i), 0}); }
 #endif
@@ -733,7 +800,8 @@ void air_right(NativeHandle v, uint64_t m, bool sitting) {   // the car wears th
 }
 void parts_back(NativeHandle v) {    // the parts that stood in for the rows come off again
     shop::mine = true;
-    for (size_t i = 0; i < std::size(kOldSlots); ++i) { const uint32_t now = worn(v, kOldSlots[i]), old = old_part[i];
+    for (size_t i = 0; i < std::size(kOldSlots); ++i) { const uint32_t now = worn(v, kOldSlots[i]), old = carry::never_sold(old_part[i]) ? 0 : old_part[i];
+        if (carry::never_sold(now)) { if (old && old != ~0u) inv.call<void>(h::SET_VEHICLE_MOD_ADD, v, old, false); else inv.call<void>(h::SET_VEHICLE_MOD_REMOVE, v, now); continue; }   // also one left over from an earlier visit
         for (unsigned g = 0; g < shop::kParts; ++g) if (shop::bought(g) && kStandIns[g].part == now && now != old) {
             if (old && old != ~0u) inv.call<void>(h::SET_VEHICLE_MOD_ADD, v, old, false); else inv.call<void>(h::SET_VEHICLE_MOD_REMOVE, v, now);
             break; } }
@@ -781,9 +849,12 @@ void show_rows() {   // in the shop: the car shows the row you look at, or what 
     std::stable_sort(seen, seen + n, [](const Seen& a, const Seen& b) { return a.at < b.at; });
     const auto* z = zones_of(shop_model);
     for (int i = 0; i < n; ++i) { const int p = seen[i].page, value = shop_page[p][seen[i].row].value;
+        if (p == kPgCurated || (p == kPgLivery && own_liveries(shop_model))) c.hidden &= ~curated_hides(shop_model, c.piece[0]);
         if (int* at = place_in(c, p)) *at = value;
-        else if (p == kPgCurated) { if (value >= 0) { c.piece[0] = livery_named(shop_model, curated[value].name); for (const auto& [bit, paint] : curated[value].sets) if (paint) c.hidden &= ~(1u << bit); else c.hidden |= 1u << bit; } else if (curated_piece(shop_model, c.piece[0])) c.piece[0] = kNoPiece; }
-        else if (outline_page(p) && z) { const unsigned which = z->zones & kPageInfo[p].zones; if (value == kNoColor) c.hidden |= which; else c.hidden &= ~which; } }
+        else if (p == kPgCurated) { if (value >= 0) { c.piece[0] = livery_named(shop_model, curated[value].name); for (const auto& [bit, paint] : curated[value].sets) if (paint) c.hidden &= ~(1ull << bit); else c.hidden |= 1ull << bit; } else if (curated_piece(shop_model, c.piece[0])) c.piece[0] = kNoPiece; }
+        else if (zone_mat_page(p)) { if (const auto* nz = named_zone(shop_model, p - kPgZoneMat1)) set_surface(c.surf, nz->bit, value >= kSurfaceRow ? value - kSurfaceRow : 0); }
+        else if ((outline_page(p) || zone_color_page(p)) && z) { const uint64_t which = z->zones & page_zones(shop_model, p); if (value == kNoColor) c.hidden |= which; else c.hidden &= ~which; } }
+    setup_clear(); for (int i = 0; i < n; ++i) setup_seen(seen[i].page, shop_page[seen[i].page][seen[i].row].value); setup_show();
     rims_buy(car(), shop_model); const int rim_row = rims_look(car()); if (rim_row >= 0) c.look[kRimPick] = rim_row; rims_try(car(), shop_model, rim_row);
     show_choice(c);
     if (live_state != 1) return; Wanted now{}; const auto v = car(); const bool hawk = hawk_of(shop_model) >= 0;   // the colors of the pieces
@@ -791,8 +862,8 @@ void show_rows() {   // in the shop: the car shows the row you look at, or what 
     for (int i = 0; i < n; ++i) { const int p = seen[i].page; int value = shop_page[p][seen[i].row].value;
         if (p == kPgCurated) { if (value >= 0) for (const auto& [bit, paint] : curated[value].sets) if (paint) { uint32_t kind = 0; int f = 0; split_paint(paint, kind, f); now.kind[bit] = kind == kLikeKind ? body_kind(v) : kind; preview_fin[bit] = static_cast<int8_t>(f); } continue; }
         if (p >= kPgSeatMat && p <= kPgTrimMat) { preview_in[p - kPgSeatMat] = static_cast<int8_t>(value); continue; }
-        if (const unsigned mat = kPageInfo[p].mat) { for (int k = 0; k < kZones; ++k) if (mat >> k & 1) preview_fin[k] = static_cast<int8_t>(value); continue; }
-        const unsigned which = p == kPgShape ? kLogos : kPageInfo[p].zones; if (!which || (p == kPgShape && pieces_of(shop_model, 1)) || under(p, looked) || value == kNoColor) continue;
+        if (const uint64_t mat = page_mat(shop_model, p)) { if (value < kSurfaceRow) for (int k = 0; k < kZones; ++k) if (mat >> k & 1) preview_fin[k] = static_cast<int8_t>(value); continue; }
+        const uint64_t which = p == kPgShape ? kLogos : page_zones(shop_model, p); if (!which || (p == kPgShape && pieces_of(shop_model, 1)) || under(p, looked) || value == kNoColor) continue;
         if (p == kPgShape) { if (value != 2 && hawk) continue; value = value == 2 ? kLikeBody : kOriginal; }
         const uint32_t kind = value >= 0 ? kZonePaints[value].kind : value == kLikeBody ? body_kind(v) : 1; for (int k = 0; k < kZones; ++k) if (which >> k & 1) now.kind[k] = kind; }
     preview = now; preview_car = v; preview_on = true;
@@ -851,7 +922,7 @@ void shop_tick(double dt) {
         const bool again = ours && std::any_of(asked.begin(), asked.end(), [&](const auto& a) { return same(a, v); });
         if (const auto s = ow::go_on(again && inside, inside && inv.call<bool>(0xBF3072E0CFFAE89EULL, int32_t{0}), go); !s.empty()) say(s);   // IS_PLAYER_CONTROL_ON
         ow::ours = ours; ow::inside = inside; rcb::laser::indoors = inside; }
-    static bool was = false, been = false;
+    static bool was = false; bool& been = shop_visit;
 #ifdef RCB_TEST
     if (test_visit >= 0) { inside = v.valid() && test_visit > 0; if (inside) been = true; }
 #endif
@@ -859,9 +930,9 @@ void shop_tick(double dt) {
     if (changed && inside) shop_names();   // another car in the same visit: its rows have other words
     if (v.valid() || fresh) own_body(v, m, inside, fresh);
     if (!shop::ordered) { for (unsigned i = 0; i < shop::kP; ++i) shop::tile_order[i] = uint8_t(i < kPgCount ? unsigned(kOrder[i]) : i); shop::ordered = true; }
-    uint64_t want = 0; for (unsigned p = 0; p < shop::kP; ++p) if (shop::rows[p]) want |= uint64_t{1} << p;
-    static int before_r = -9; static uint64_t before_want = ~uint64_t{0}; const int r = shop::show_tiles(want);
-    if (r != before_r || want != before_want) { before_r = r; before_want = want; say(std::format("shop tiles: {}, pages {:x}, variants {}", r, want, shop::rows[0].load())); }
+    std::bitset<shop::kP> want; for (unsigned p = 0; p < shop::kP; ++p) if (shop::rows[p]) want.set(p);
+    static int before_r = -9; static std::bitset<shop::kP> before_want; const int r = shop::show_tiles(want);
+    if (r != before_r || want != before_want) { before_r = r; before_want = want; say(std::format("shop tiles: {}, pages {}, variants {}", r, want.count(), shop::rows[0].load())); }
     static unsigned built_was = 0; if (const unsigned n = shop::built; n != built_was) { if (built_was && way == 1) { send_again(); say("the game loaded its shop data again: own texts once more"); } built_was = n; }
     send_texts(inside ? 40 : 10); static bool counted = false; if (!inside) counted = false; else if (!counted) { counted = true; say_entries(); }
     if (inside) { if (!names_ok) shop_names(); watch_rows(v); show_rows(); }
@@ -879,25 +950,34 @@ void shop_tick(double dt) {
     picked_car = v;
     struct Buy { uint32_t at; int page, row; bool gone; }; std::vector<Buy> bought;   // in the order of the purchases; gone: a later one wrote over its row on the screen
     for (unsigned i = 0; i < shop::covered_n && i < shop::kGoneN; ++i) bought.push_back({shop::covered[i].at, shop::covered[i].page, shop::covered[i].row, true}); shop::covered_n = 0;
-    for (int p = 0; p < kPgCount; ++p) if (const int row = shop::bought_row[p].v.exchange(-1); row >= 0 && (row != shop::worn_row[p].v || kPageInfo[p].zones || p == shop::also_page[0])) bought.push_back({shop::bought_at[p], p, row, false});
+    for (int p = 0; p < kPgCount; ++p) if (const int row = shop::bought_row[p].v.exchange(-1); row >= 0 && (row != shop::worn_row[p].v || kPageInfo[p].zones || zone_color_page(p) || p == shop::also_page[0])) bought.push_back({shop::bought_at[p], p, row, false});
     std::stable_sort(bought.begin(), bought.end(), [](const Buy& a, const Buy& b) { return a.at < b.at; });
     for (const auto& b : bought) { const int p = b.page; if (b.row >= static_cast<int>(shop_page[p].size())) continue;
-        const auto& x = shop_page[p][b.row]; t += std::format(" {}: {},", kPageInfo[p].name, x.text); if (!b.gone) shop::worn_row[p].v = b.row;
+        const auto& x = shop_page[p][b.row]; t += std::format(" {}: {},", page_name(p), x.text); if (!b.gone) shop::worn_row[p].v = b.row;
+        if (setup_bought(p, x.value)) continue;
+        if (p == kPgCurated || (p == kPgLivery && own_liveries(shop_model))) if (const uint64_t bits = curated_hides(shop_model, c.piece[0])) {   // the livery that was on is left
+            c.hidden &= ~bits; finish_for(shop_model).hidden &= ~bits; save_finishes(); live = true; if (!jobs.empty()) jobs.push_back({kPgCurated, -1, b.at}); }   // -1: also when it was bought in this same visit
         if (int* at = place_in(c, p)) { *at = x.value; live = true; if (p >= kPgHead && p <= kPgRims && p != kPgRims) took[p - kPgHead] = x.value; } else if (p == kPgVariant) picked_row = x.value;
         else if (p >= kPgSeatMat && p <= kPgTrimMat) { finish_for(shop_model).in[p - kPgSeatMat] = static_cast<int8_t>(x.value); took_in[p - kPgSeatMat] = x.value; save_finishes(); live = true; }
         else if (p == kPgCurated) { live = true; if (x.value >= 0) { c.piece[0] = livery_named(shop_model, curated[x.value].name); jobs.push_back({p, x.value, b.at}); } else if (curated_piece(shop_model, c.piece[0])) c.piece[0] = kNoPiece; }
         else jobs.push_back({p, x.value, b.at}); }
-    if (!jobs.empty()) if (const auto s = shown_looks.find(base_of(shop_model)); s != shown_looks.end()) c.hidden = s->second.hidden;   // what was looked at stays until the colors are saved
+    if (!jobs.empty()) if (const auto s = shown_looks.find(base_of(shop_model)); s != shown_looks.end()) c.hidden = s->second.hidden, c.surf = s->second.surf;   // what was looked at stays until the colors are saved
     if (rim_row_now >= 0) { c.look[kRimPick] = rim_row_now; live = true; }   // not for a new body: that one comes with rims of its own
     if (live) save_choice(c); if (shop_model) show_choice(rims_shown(c, v, shop_model));
     if (live && picked_row >= 0) { auto n = choice_of(bodies[picked_row].model); for (int i = 0; i < kLooksN; ++i) if (took[i] >= 0) n.look[i] = took[i]; save_choice(n); show_choice(n); for (int i = 0; i < 3; ++i) if (took_in[i] >= 0) finish_for(bodies[picked_row].model).in[i] = static_cast<int8_t>(took_in[i]), save_finishes(); }   // lamps, windows and seats come along to a new body
+    setup_leave(v, shop_model, picked_row >= 0 ? bodies[picked_row].model : 0);
     if (jobs.empty()) preview_on = false;   // else it stays until they are saved
     if (!t.empty()) { pick_wait = 1.0; say("chosen in the shop:" + t); }
 }
-void relivery(int i); bool recolor(const std::vector<Job>& list); void keep_colors(NativeHandle v);
+void relivery(int i); bool recolor(const std::vector<Job>& list); void keep_colors(NativeHandle v); bool take_colors(uint64_t m, const std::vector<Job>& list);
 void pick_tick(double dt) {   // the new body, then the rest, once the stand-ins have gone and the car stands
     if ((picked_row < 0 && jobs.empty()) || (pick_wait -= dt) > 0 || swapping || again) return;
     const auto v = car(); if (!exists(picked_car)) { picked_row = -1; jobs.clear(); preview_on = false; return; }
+    // Colors need no car that stands when they show live: they are saved at once. Until 1 Jan 2027 they waited for the car to stand, and a game closed before that lost them.
+    if (picked_row < 0 && live_state == 1) {
+        const auto m = inv.call<uint64_t>(h::GET_ENTITY_MODEL, picked_car); const int hawk = hawk_of(m);
+        const bool other_model = hawk >= 0 && std::any_of(jobs.begin(), jobs.end(), [&](const Job& j) { return (j.page == kPgShape && j.value < kFronts) || (j.page == kPgLivery && (j.value != 0) != (hawk < kFronts)); });
+        if (!other_model) { const auto list = std::move(jobs); jobs.clear(); preview_on = false; say(take_colors(m, list) ? "colors changed" : "these colors are not possible on this body"); return; } }
     if (!v.valid() || !same(v, picked_car)) { pick_wait = .5; return; }   // out of the car for a moment, or in another one: it waits for the car it was bought for
     if (inv.call<float>(h::GET_ENTITY_SPEED, v) > .9f) { pick_wait = .25; return; }
     if (picked_row >= 0 && !sc::vehicle_spawner_ready()) { pick_wait = .5; return; }
@@ -920,6 +1000,9 @@ void command(const std::string& line) {
     auto v = exists(last) ? last : car();
     say("> " + line);
     if (c == "front") { int i = 0; in >> i; front_wanted = i; return; }
+#ifdef RCB_TEST
+    if (setup_command(c, in)) return;
+#endif
     if (c == "signs") { in >> shop::try_signs >> shop::try_spares; shop_rows(shop_model); say(std::format("signs {}, spares {}", shop::try_signs, shop::try_spares)); return; }
     if (c == "tune") { std::string n; double x = 0; in >> n >> x; if (n == "flare") lamp.flare = float(x); if (n == "flares") lamp.on = x != 0; if (n == "white") lamp.white = x != 0;
         if (n == "lamps") { say("ticks " + std::to_string(lamp_ticks) + ", flares set " + std::to_string(lamp_sets) + ", last " + std::to_string(lamp_last) + ", cars " + std::to_string(rcb::g_lamp_count)); lamp_ticks = lamp_sets = 0; }
@@ -940,10 +1023,10 @@ void command(const std::string& line) {
 #endif
     else if (c == "visit") { in >> test_visit; shop_wait = 0; return say("visit " + std::to_string(test_visit)); }
     else if (c == "buy") {   // buy <page> <row>: as if the row had just been bought
-        int p = -1, r = -1; in >> p >> r; if (p < 0 || p >= kPgCount || r < 0 || r >= int(shop::rows[p])) return say("no such row"); shop::sold(p, r); return say(std::format("bought {}: {}", kPageInfo[p].name, shop_page[p][r].text)); }
+        int p = -1, r = -1; in >> p >> r; if (p < 0 || p >= kPgCount || r < 0 || r >= int(shop::rows[p])) return say("no such row"); shop::sold(p, r); return say(std::format("bought {}: {}", page_name(p), shop_page[p][r].text)); }
     else if (c == "rows") {   // what each page says is "Applied"
         const auto m2 = v.valid() ? inv.call<uint64_t>(h::GET_ENTITY_MODEL, v) : 0; const auto* z = zones_of(m2); std::string t = std::format("rows {:016x} picked {} jobs {}:", m2, picked_row, jobs.size());
-        for (int p = 0; p < kPgCount; ++p) if (shop::rows[p]) { const int r = shop::mixed[p] ? -1 : shop::row_shown(p); t += std::format(" [{} {} {}/{} {}]", p, kPageInfo[p].name, r, shop::rows[p].load(), r >= 0 && r < int(shop_page[p].size()) ? shop_page[p][r].text : "-"); }
+        for (int p = 0; p < kPgCount; ++p) if (shop::rows[p]) { const int r = shop::mixed[p] ? -1 : shop::row_shown(p); t += std::format(" [{} {} {}/{} {}]", p, page_name(p), r, shop::rows[p].load(), r >= 0 && r < int(shop_page[p].size()) ? shop_page[p][r].text : "-"); }
         if (z) { t += " zones"; for (auto k : z->kind) t += std::format(" {:x}", k); t += std::format(" hidden {:x} finishes", hidden_of(m2)); for (int k = 0; k < kZones; ++k) if (z->zones >> k & 1) if (const int f = fin_of(m2, k)) t += std::format(" {}={}", k, f); t += std::format(" body {:x}", v.valid() ? body_kind(v) : 0); const auto a = v.valid() ? tints::entity(sc::game_image_base(), v) : 0; uint32_t id = 0; if (a) rd(a + 0x9C, id); for (const auto& l : live_cars) if (l.ecs == id) { t += " shown"; for (auto k : l.has.kind) t += std::format(" {:x}", k); } } return say(t); }
 #ifdef RCB_TEST
     else if (c == "areas") {   // areas: the color areas of this car, their materials ("No Outline" needs them), curated liveries, what is hidden and what is switched off in the game
@@ -951,10 +1034,20 @@ void command(const std::string& line) {
         for (const auto& a : area_lines) if (a.model == m2) { std::string t = std::format("area bit {} materials", a.bit); for (const auto k : a.numbers) { bool off = false; for (uint32_t i = 0; i < rcb::pieces::g_off_count; ++i) off |= rcb::pieces::g_off[i].model == m2 && rcb::pieces::g_off[i].piece == k; t += std::format(" {}{}", k, off ? " (off)" : ""); } say(t); }
         for (const auto& u : curated) if (u.model == m2) { std::string t = std::format("curated {} \"{}\" piece {}:", u.number, u.name, livery_named(m2, u.name)); for (const auto& [bit, paint] : u.sets) t += std::format(" {}={:x}", bit, paint); say(t); }
         return say(std::format("switched: {} materials off, {} parts changed, livery piece {}", rcb::pieces::g_off_count, rcb::pieces::g_swap_count, choice_of(m2).piece[0])); }
+    else if (c == "extras") {   // extras: the parts this car wears in the places of carry::kExtra; extras 1: puts one on every place the car has parts for (to see them come along to a new body)
+        if (!v.valid()) return say("no car"); int put = 0; in >> put; std::string t;
+        if (put) for (const auto s : carry::kExtra) { uint32_t found[32]{}; const unsigned n = shop::parts_for(v.lo, v.hi, s, found);
+            for (unsigned i = 0; i < n; ++i) if (!carry::none(found[i]) && !carry::never_sold(found[i]) && found[i] != uint32_t(worn(v, s))) { inv.call<void>(h::SET_VEHICLE_MOD_ADD, v, found[i], false); break; } }
+        for (const auto& [slot, item] : extras_on(v)) t += std::format(" {:08x}:{:x}", slot, item);
+        return say("extra parts:" + (t.empty() ? std::string(" none") : t)); }
+    else if (c == "surface") {   // surface <zone bit 32..43> <0..4>: the surface of a named zone, as if bought and driven out (kSurfaces)
+        const auto m2 = v.valid() ? inv.call<uint64_t>(h::GET_ENTITY_MODEL, v) : 0; const auto* z = zones_of(m2); int bit = 0, s = -1; in >> bit >> s;
+        if (!z || bit < kNamedBit || bit >= kNamedBit + kNamedBits || !(z->zones >> bit & 1) || s < 0 || s >= kSurfaceN) return say("surface <zone bit 32..43> <0..4>");
+        set_surface_saved(finish_for(m2), bit, s); save_finishes(); show_choice(choice_of(m2)); return say(std::format("zone {} now {}", bit, kSurfaces[s])); }
     else if (c == "finish") {   // finish <zone bits, hex> <finish 0..>: as if bought and driven out; finish in <0 seats, 1 dashboard, 2 trim> <finish>
         const auto m2 = v.valid() ? inv.call<uint64_t>(h::GET_ENTITY_MODEL, v) : 0; std::string x; int f = 0; in >> x; if (x == "in") { int i = 0; in >> i >> f; if (!m2 || i < 0 || i > 2 || f < 0 || f >= kFinishes) return say("finish in <0-2> <finish>"); finish_for(m2).in[i] = static_cast<int8_t>(f); save_finishes(); return say(std::format("inside {} gets {}", i, kFinishNames[f])); }
-        in >> f; const auto w = static_cast<uint32_t>(std::strtoul(x.c_str(), nullptr, 16)); const auto* z = zones_of(m2); if (!z || !(z->zones & w) || f < 0 || f >= kFinishes) return say("finish <zones hex> <finish>");
-        auto& fin = finish_for(m2); for (int k = 0; k < kZones; ++k) if (z->zones & w & 1u << k) fin.zone[k] = static_cast<int8_t>(f); save_finishes(); fill_zones(m2); return say(std::format("zones {:x} get {}", z->zones & w, kFinishNames[f])); }
+        in >> f; const auto w = static_cast<uint64_t>(std::strtoull(x.c_str(), nullptr, 16)); const auto* z = zones_of(m2); if (!z || !(z->zones & w) || f < 0 || f >= kFinishes) return say("finish <zones hex> <finish>");
+        auto& fin = finish_for(m2); for (int k = 0; k < kZones; ++k) if (z->zones & w & 1ull << k) fin.zone[k] = static_cast<int8_t>(f); save_finishes(); fill_zones(m2); return say(std::format("zones {:x} get {}", z->zones & w, kFinishNames[f])); }
 #endif
 #ifdef RCB_TEST
     else if (c == "sethealth") { float b = 1, e = 1; in >> b >> e; if (b >= 0) inv.call<void>(0x0D73985FAA33551BULL, v, b); if (e >= 0) inv.call<void>(0x74B9AB107423A466ULL, v, e); return say("health set"); }   // for tests
@@ -1088,7 +1181,7 @@ void relivery(int i) {   // the last row removes the hawk: same car, body withou
     if (body < kFronts && !fill_zones(now)) { z->kind[kHawkAt] = old; return say("the hawk can't be colored here"); }
     save_zones(); if (body >= kFronts || live_state != 1) start(kHawks[0][body % kFronts], true, true);
 }
-void rezone(unsigned which, int i);
+void rezone(uint64_t which, int i);
 void refront(int i) {   // front logo of the Trackhawk: 0 Jeep letters, 1 winged hawk, 2 hidden (body color)
     const auto v = car(); const int body = v.valid() ? hawk_of(inv.call<uint64_t>(h::GET_ENTITY_MODEL, v)) : -1;
     if (body < 0) return say("sit in the Trackhawk first");
@@ -1100,7 +1193,7 @@ void refront(int i) {   // front logo of the Trackhawk: 0 Jeep letters, 1 winged
     if (hidden) { kind[7] = kind[16] = 0; save_zones(); }   // the other logo must not come up hidden
     start(kHawks[body / kFronts][i], true);
 }
-void rezone(unsigned which, int i) {   // i: number in kZonePaints, kOriginal, kLikeBody or kNoColor
+void rezone(uint64_t which, int i) {   // i: number in kZonePaints, kOriginal, kLikeBody or kNoColor
     const auto v = car(); const auto now = v.valid() ? inv.call<uint64_t>(h::GET_ENTITY_MODEL, v) : 0; auto* z = zones_of(now);
     if (!z) return say("sit in one of the Modded Bodies cars first");
     if (!(which &= z->zones)) return say("nothing ticked that this car has");
@@ -1117,11 +1210,14 @@ void rezone(unsigned which, int i) {   // i: number in kZonePaints, kOriginal, k
 }
 void mix_colors(ZoneSet& z, Finish& fin, const std::vector<Job>& list) {   // what was bought, in the order it was bought: a later purchase wins
     auto in_order = list; std::stable_sort(in_order.begin(), in_order.end(), [](const Job& a, const Job& b) { return a.at < b.at; });
+    uint64_t by_curated = 0;   // hidden by a curated livery earlier in this list: a later one, or leaving it (value -1), shows that again
     for (const auto& j : in_order) {
-        if (j.page == kPgCurated) { if (j.value < 0 || j.value >= static_cast<int>(curated.size())) continue;
-            for (const auto& [bit, paint] : curated[j.value].sets) if (z.zones >> bit & 1) { if (!paint) { fin.hidden |= 1u << bit; continue; } fin.hidden &= ~(1u << bit); uint32_t kind = 0; int f = 0; split_paint(paint, kind, f); z.kind[bit] = kind; fin.zone[bit] = static_cast<int8_t>(f); } continue; }
-        if (const unsigned mat = z.zones & kPageInfo[j.page].mat) { for (int k = 0; k < kZones; ++k) if (mat >> k & 1) fin.zone[k] = static_cast<int8_t>(j.value); continue; }
-        const unsigned which = z.zones & (j.page == kPgShape ? kLogos : kPageInfo[j.page].zones); const int i = j.page != kPgShape ? j.value : j.value == 2 ? kLikeBody : kOriginal;
+        if (j.page == kPgCurated) { fin.hidden &= ~by_curated; by_curated = 0; if (j.value < 0 || j.value >= static_cast<int>(curated.size())) continue;
+            for (const auto& [bit, paint] : curated[j.value].sets) if (z.zones >> bit & 1) { if (!paint) { fin.hidden |= 1ull << bit; by_curated |= 1ull << bit; continue; } fin.hidden &= ~(1ull << bit); uint32_t kind = 0; int f = 0; split_paint(paint, kind, f); z.kind[bit] = kind; fin.zone[bit] = static_cast<int8_t>(f); } continue; }
+        if (const uint64_t mat = z.zones & page_mat(z.model, j.page)) { for (int k = 0; k < kZones; ++k) if (mat >> k & 1) {
+            if (j.value >= kSurfaceRow) { set_surface_saved(fin, k, j.value - kSurfaceRow); continue; } fin.zone[k] = static_cast<int8_t>(j.value); if (zone_mat_page(j.page)) set_surface_saved(fin, k, 0); }   // a finish = the painted surface
+            continue; }
+        const uint64_t which = z.zones & (j.page == kPgShape ? kLogos : page_zones(z.model, j.page)); const int i = j.page != kPgShape ? j.value : j.value == 2 ? kLikeBody : kOriginal;
         if (i == kNoColor) { fin.hidden |= which; continue; } if (j.page != kPgShape) fin.hidden &= ~which;
         const uint32_t kind = i >= 0 ? kZonePaints[i].kind : i == kLikeBody ? kLikeKind : 0; for (int k = 0; k < kZones; ++k) if (which >> k & 1) z.kind[k] = kind; }
 }
@@ -1199,7 +1295,8 @@ void menu() {
 }
 // One key for everything that opens on our cars. Sitting in the car: the sunroof. Standing at the car: the part next to you (door, rear door, hood, trunk).
 struct Part { int door; float x, y; };   // the doors the game knows itself
-constexpr Part kParts4[] = {{0, -.95f, .15f}, {2, .95f, .15f}, {4, 0.f, 2.1f}, {5, 0.f, -2.2f}};
+// Door numbers as seen in the game (1 Jan 2027, picture per number): 0 front left, 2 front right, 4 hood, 5 trunk; 1 and 3 the rear doors. 9, 10 and 11 do nothing.
+constexpr Part kParts4[] = {{0, -.95f, .15f}, {2, .95f, .15f}, {4, 0.f, 2.1f}, {5, 0.f, -2.2f}}, kRearDoors[] = {{1, -.95f, -.8f}, {3, .95f, -.8f}};
 std::map<std::pair<uint32_t, int>, bool> door_open;
 bool our_model(uint64_t m) { for (const auto& b : bodies) if (!b.stock && b.model == m) return true; for (const auto& a : kHawks) for (const auto b : a) if (b == m) return true; return false; }
 NativeHandle own_car_near(float best) {   // the closest of our cars. From the game's own list of cars: GET_CLOSEST_VEHICLE closed the game before
@@ -1224,6 +1321,7 @@ std::string use_part() {
     const auto p = inv.call<vise::Vec3>(h::GET_ENTITY_COORDS, me, true), o = inv.call<vise::Vec3>(0xD3651963B68394E5ULL, v, p);   // GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS
     float best = 1.7f; int door = -1; size_t lid = ~size_t{0}; const auto near_ = [&](float x, float y) { return std::hypot(o.x - x, o.y - y); };
     for (const auto& k : kParts4) if (const float d = near_(k.x, k.y); d < best) best = d, door = k.door;
+    if (rear_seats(model)) for (const auto& k : kRearDoors) if (const float d = near_(k.x, k.y); d < best) best = d, door = k.door;
     for (size_t i = 0; i < rcb::lids::all.size(); ++i) { const auto& l = rcb::lids::all[i]; if (l.model != model || !l.role) continue; float lx = 0, ly = -1; rcb::lids::leaf(l, 0, lx, ly); if (const float d = near_(l.hinge[0] * 1.05f, l.hinge[1] + .75f * ly); d < best) best = d, door = -1, lid = i; }
     if (lid != ~size_t{0} && door < 0) return rcb::lids::flip(index, ecs, lid) ? "rear door opens" : "rear door closes";
     if (door < 0) return "stand closer to a door, the hood or the trunk";
@@ -1326,6 +1424,7 @@ void VISE_CALL tick(void*, double dt) {
         doomed = {};
     }
     { static bool kept_ok = true; timed("own cars", [&] { fine = !kept_ok || guarded(&kept_tick, dt); }); if (!fine) { kept_ok = false; say("remembering your own cars is switched off after an error"); } }
+    { static bool setup_ok = true; timed("setup", [&] { fine = !setup_ok || guarded(&setup_tick, dt); }); if (!fine) { setup_ok = false; say("ride height, power and the other setups are left alone after an error"); } }
     { static bool rims_ok = true; timed("rims", [&] { fine = !rims_ok || guarded(&rims_near, dt); }); if (!fine) { rims_ok = false; say("the rims of the cars around are left alone after an error"); } }
     if (swapping) timed("swap", [&] { step(dt); });
     else if ((look += dt) > .5) { look = 0; if (const auto v = car(); v.valid() && !same(v, fitted)) fit(v, inv.call<uint64_t>(h::GET_ENTITY_MODEL, v)); }
@@ -1348,7 +1447,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api, vise_plugin_info_v1* info) {
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&tick), &me);
     GetModuleFileNameW(me, path, MAX_PATH);
     dir = std::filesystem::path(path).parent_path();
-    load_bodies(); load_zones(); load_finishes(); load_choices(); rcb::tirefix::wanted = !rim_lines.empty();
+    say("build " + build_of(path));   // which .asi runs: compare with sha256sum of the build
+    load_bodies(); load_zones(); load_finishes(); load_choices(); load_setups(); rcb::tirefix::wanted = !rim_lines.empty();
     std::thread([] { vise::core::NearHook::list_threads(); for (int i = 0; i < 3600 && !vise_menu::scarlett::game_image_base(); ++i) Sleep(250); vise_menu::scarlett::keep_checks(); }).detach();   // ahead of the first ticks: only reads this process
     std::thread([] { rcb::shop::sell_early(); }).detach();
     vise_handle_t t{};

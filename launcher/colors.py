@@ -19,7 +19,7 @@ def paints():
 def used(c): remember("colors", [c.name()]+[x for x in memory().get("colors", []) if x != c.name()][:9])
 def unit(c): c = QColor(c if str(c).startswith("#") else "#"+str(c)); return c.redF(), c.greenF(), c.blueF()
 def dot(color, size=22):
-    p = QPixmap(size*2, size*2); p.setDevicePixelRatio(2); p.fill(Qt.transparent); q = QPainter(p); q.setRenderHint(QPainter.Antialiasing); q.setPen(QColor("#6a6e77")); q.setBrush(QColor(color)); q.drawEllipse(1, 1, size-2, size-2); q.end(); return QIcon(p)
+    p = QPixmap(size*2, size*2); p.setDevicePixelRatio(2); p.fill(Qt.transparent); q = QPainter(p); q.setRenderHint(QPainter.Antialiasing); q.setPen(QColor("#858885")); q.setBrush(QColor(color)); q.drawRoundedRect(1, 1, size-2, size-2, 2, 2); q.end(); return QIcon(p)
 
 
 class Swatches(QWidget):
@@ -40,7 +40,7 @@ class Picker(QDialog):
     def typed(self):
         c = QColor("#"+self.hex.text().strip().lstrip("#"))
         if c.isValid(): self.take(c)
-        else: self.hex.setStyleSheet("border-color:#f0b45a"); self.hex.setToolTip("A color number has 6 characters, 0 to 9 and a to f.")
+        else: self.hex.setStyleSheet("border-color:#ffa15c"); self.hex.setToolTip("A color number has 6 characters, 0 to 9 and a to f.")
     def mix(self):
         c = QColorDialog.getColor(QColor(self.hex.text()) if QColor(self.hex.text()).isValid() else QColor("#808080"), self, "Mix a color", QColorDialog.DontUseNativeDialog)
         if c.isValid(): self.take(c)

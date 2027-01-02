@@ -4,9 +4,15 @@
 
 **Status: early alpha.** It was used on one PC only.
 
-![The start page](images/10-launcher-my-cars.jpg)
+![The start page](images/launcher-my-cars.jpg)
 
 The cars in the pictures are models by other authors. They are not part of this project.
+
+The pages of a car stand in groups at the left: The car, Colors and looks, Body and chassis, Driving, Into the game. The yellow button is the next step.
+
+## Guide
+
+The page **Guide** leads from the first setup to the car in the mod shop, in seven steps. Below them is help for when something is wrong: a car that is not in the shop, a black screen, an updated runner, colors that are not saved, a refused file. On a new PC the guide opens by itself.
 
 ## Updates
 
@@ -49,6 +55,23 @@ Ways to add a file: the button "Add a car file", drop it on the window, Ctrl+O, 
 
 Cars that can't take a model are grey, with the reason. "What can I take out?" helps when the game has no free places left.
 
+## Where I play
+
+Cars go into the runner you choose: LMB, Tequila, CNF, or another program ("Other runner", experimental; nobody has tested the cars with one).
+
+| What the launcher says | Meaning |
+|---|---|
+| Green | This exact version was played with the cars |
+| Blue | An unknown version, but every check went well, or the cars already came in on your PC |
+| Yellow | Something could not be checked or looks different. It says what. |
+| Red | Something the cars need is missing. They are not put in. |
+
+After an update of the runner it looks again by itself. If the update took the cars out, "Put my cars in again" is there. It only reads files for this and never starts the game.
+
+## Report a bug, Feedback
+
+You answer a few short questions. The launcher adds versions and the last lines of the logs, and takes names, folders and keys out. Then you see the whole text and can change it. **Nothing is sent by the launcher**: it opens GitHub's page for a new message with the text in it, or copies or saves the text. After a crash of the launcher or the game it asks whether you want to report it.
+
 ## The pages of a car
 
 ### Overview
@@ -72,6 +95,21 @@ Name, brand, year, the GTA VI car it belongs to, and the body type:
 
 Click a part of the car, then choose what happens with it: it follows the body color, it gets a fixed color of its own, it is taken off, or it glows. The launcher can also look for the car's own logos, so that the shop can color them.
 
+### Part colors
+
+Give up to eight areas of the car a color and material of their own. The first one is the secondary body color. Choose whole parts (hood, roof, trunk lid and others) or click pieces on the car.
+
+- Materials: painted, carbon fibre, forged carbon, brushed, textured plastic
+- Each area gets its own pages in the mod shop. "Also for sale in the mod shop" adds more materials there.
+
+### Size
+
+Your car next to its GTA VI car, as outlines and as numbers. Choose "Real size" (the usual choice), "As long as the game's car", "Own size", or "Small, as in earlier versions". Cars built before 0.1.2 change only when you build them again. A copy built from the source needs the [list of sizes](../SETUP.md#tables-from-the-game) for the comparison.
+
+### Stance
+
+How the car starts: ride height, wheel tilt and how far out the wheels stand, front and rear. The mod shop can change all of it later.
+
 ### Parts
 
 The launcher searches the car for its parts, in these groups: openings, glass, lamps, inside, colors, outside, body kit.
@@ -79,6 +117,7 @@ The launcher searches the car for its parts, in these groups: openings, glass, l
 - **Auto** keeps what was found. **Manual** lets you choose the part on the car with click, frame or brush, left and right at once if you like.
 - "Auto-select everything" sets all parts at once.
 - "Show all parts in color" gives each part its own color.
+- "Sort the inside better" looks at seats, dashboard and trim once more.
 - **Optional parts**: parts that GTA 5 could switch on and off. You choose the ones the car should have.
 - **Engine**: the file's own engine, none, or another one fitted under the hood. The library of other engines is not in this source copy, see [SETUP.md](../SETUP.md#tables-from-the-game).
 - **Laser**: its settings can be put into the game without a new build.
@@ -93,6 +132,8 @@ When the rims can't be taken out of the model cleanly, the car gets rims of the 
 
 Put your own pictures on the car. A picture can go on both sides, also as a mirrored copy. Mark up to five color areas in it (main, outline, three alternates); the mod shop can then recolor them. A picture can also be a brand logo that takes the place of the car's own badge. Each one has a name for the mod shop.
 
+Some models bring a painting of their own. Under **Original paint** on the page Curated Liveries you can offer it in the mod shop, or let new cars start with it.
+
 ### Model parts
 
 Choose pieces or single triangles and say which part they belong to. Tools: click, box, lasso, brush, grow, shrink, everything connected, same material, other side, hide. Use it when a door takes too much or too little with it.
@@ -101,7 +142,7 @@ Choose pieces or single triangles and say which part they belong to. Tools: clic
 
 A list of all parts, and what hangs on what. Put a mirror, a lamp or a plate on another part with one click.
 
-![Parts of a car, opened and in color](images/11-launcher-doors-and-parts.jpg)
+![Parts of a car in color](images/launcher-parts.jpg)
 
 ### Pivots
 
@@ -129,7 +170,7 @@ Make a design out of parts: racing stripes, side stripe, checkers, flames, paint
 
 Each design becomes a row on the page "Curated Liveries" in the mod shop.
 
-![Making a livery](images/12-launcher-livery-maker.jpg)
+![Making a livery, in the look of version 0.1.1](images/12-launcher-livery-maker.jpg)
 
 ### Handling
 
@@ -166,7 +207,7 @@ Drive the car on a test area inside the launcher.
 
 A gamepad works too. The drive is a simple model of its own, not the game.
 
-![The test drive](images/13-launcher-test-drive.jpg)
+![The test drive, in the look of version 0.1.1](images/13-launcher-test-drive.jpg)
 
 ### Tests
 
@@ -191,7 +232,10 @@ What happened at the last builds, in plain words, with the technical text.
 | Page before and after | Ctrl+Page up, Ctrl+Page down |
 | Views | Whole car, left, right, front, back, top, below, inside (keys 1 to 8) |
 | Open, Steer | Sliders that open the parts and turn the wheels in the picture |
-| Lights (N), Wireframe, Original (B), Color | Night view, edges, the car as it came, body color of the preview |
+| Lights | Try headlights, brake lamps, turn signals and the laser, by day or at night (N) |
+| Crash | Shows roughly how the body bends in a crash. Front and rear follow crashes measured in the game; the sides are a guess. |
+| Wireframe, Original (B), Color | Edges, the car as it came, body color of the preview |
+| Hide this part (H) | Takes the part you work on out of the picture, or with Shift+H the one under the mouse. Nothing of the car changes. |
 | Full screen | F11 |
 
 Every change is saved by itself after a moment.
@@ -211,9 +255,9 @@ Every change is saved by itself after a moment.
 
 ## First setup
 
-The window "Set up" opens by itself. You choose the LMB folder. Then the launcher reads what it needs from your own game, once. Your game files are not changed and nothing is sent anywhere.
+The window "Set up" opens by itself. You choose the program you play with: LMB, Tequila or CNF. Then the launcher reads what it needs from your own game, once. Your game files are not changed and nothing is sent anywhere.
 
-The launcher knows only LMB. For Tequila see [SETUP.md, part 7](../SETUP.md#7-tequila-optional).
+For Tequila see also [SETUP.md, part 7](../SETUP.md#7-tequila-optional).
 
 ## Installer
 

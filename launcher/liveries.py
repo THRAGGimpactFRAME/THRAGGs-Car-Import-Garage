@@ -188,6 +188,8 @@ def remove(g, b):
 def surface_kind(material):
     """"paint", "glass", "drawing" (color areas and drawings that lie on the paint), "clear" (lamps, plates: never covered), "rest"."""
     name = (material.get("name") or "").lower()
+    if name.startswith("carpaint zone x") and MARK not in material.get("extras", {}):
+        return "paint"                                      # a part with a color of its own (partcolordata.py) is still a painted part
     if MARK in material.get("extras", {}) or name.startswith((PICTURE, "carpaint zone ", "carpaint livery")):
         return "drawing"
     if name.startswith("carpaint"):

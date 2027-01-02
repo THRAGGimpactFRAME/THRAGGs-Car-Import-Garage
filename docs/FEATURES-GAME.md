@@ -15,9 +15,11 @@ Words used here:
 | Topic | What works |
 |---|---|
 | Extra cars | Up to 100 of your own models beside the game's cars |
-| Mod shop | 55 pages of its own in "Pro Builds"; each car shows the ones that fit it |
+| Mod shop | More than 70 pages of its own in "Pro Builds"; each car shows the ones that fit it |
 | Colors | 18 colors for logos, grille, rims, exhaust and liveries, plus finishes |
-| Lamps | Headlight color, one lamp off, tint, laser beam, brake lamps, reverse lamps, turn signals |
+| Lamps | Headlight color and brightness, one lamp off, tint, laser beam, brake lamps, reverse lamps, turn signals |
+| Setup | Ride height, wheel tilt, track width, engine power, top speed, grip, how much the car takes |
+| Size | As large as the real car, or another size you choose in the launcher |
 | Openings | Doors, rear doors, hood, trunk, sunroof, folding roof |
 | Damage | Dents, breaking glass, parts that come off, repair |
 | Registered cars | Keep their body, plate and parts after a restart |
@@ -37,7 +39,7 @@ The pages stand in the game's car mod shops under **Pro Builds**. A page only ap
 
 | Page | What you choose |
 |---|---|
-| Curated Liveries | A finished design with its colors, made in the launcher. First row: "None". |
+| Curated Liveries | A finished design with its colors, made in the launcher, and the model's original paint if you offered it there. First row: "None". |
 | Custom Livery | Your own pictures on the car. Last row: "No Livery". |
 | Custom Livery Main Color | Color of the main area |
 | Custom Livery Main Material | Its finish |
@@ -45,6 +47,15 @@ The pages stand in the game's car mod shops under **Pro Builds**. A page only ap
 | Custom Livery Outline Material | Its finish |
 | Custom Livery Alternate Color 1, 2, 3 | Colors of three more areas |
 | Custom Livery Alternate Material | Finish of these three areas |
+
+### Part colors
+
+Made on the launcher's page "Part colors", up to eight for each car. The name is the one you gave, for example "Secondary Color".
+
+| Page | What you choose |
+|---|---|
+| (name) Color | The color of this part of the body |
+| (name) Material | Its finish, or the surface you put up for sale in the launcher: carbon fibre, forged carbon, brushed, textured plastic |
 
 ### Logos
 
@@ -80,6 +91,23 @@ Front and rear logo are kept apart.
 | Laser Eye | No laser, left headlight, right headlight, or both |
 | Laser Color | Same as the headlights, or a color of its own |
 | Laser Transparency | "Solid" or 10 to 90 % transparent |
+
+### Setup
+
+| Page | What you choose |
+|---|---|
+| Front Ride Height, Rear Ride Height | From 10 cm lower to 10 cm higher |
+| Front Wheel Tilt, Rear Wheel Tilt | Upright, up to 15 degrees in, or up to 6 degrees out |
+| Front Track Width, Rear Track Width | From 2 cm narrower to 7 cm wider on each side |
+| Headlight Brightness | 50 to 200 %. Counts for the kind of car. |
+| Engine Power | Up to 100 % more |
+| Top Speed | 20 % slower to 50 % faster |
+| Tire Grip | Stock, or less grip for drifting |
+| Engine Sound | The sound of another GTA VI car. Counts for the kind of car; you hear it after you drive out. |
+| Body Damage, Engine Damage | Stock, no damage, or double |
+| Doors, Hood and Trunk; Wheel Strength; Tire Strength; Lamp Strength | What can come off, burst or break |
+
+Except for brightness and sound, these count for the one registered car you bought them for. For a car that is not registered they count for its kind. Wheel tilt, power, speed, grip and sound were not checked while driving yet.
 
 ### Glass and inside
 
@@ -137,8 +165,8 @@ Lamps belong to the kind of car. Two cars of the same model near each other blin
 | Part | How it works |
 |---|---|
 | Front doors, hood, trunk | As on the game's cars |
-| Rear doors | On foot, next to the door: **hold** the button "enter vehicle" to open or close it. A short press gets in. |
-| Rear doors close by themselves | When you drive off, or when you walk against an open one |
+| Rear doors, car with four doors | As on the game's four-door cars |
+| Rear doors of a car built with an earlier version | On foot, next to the door: **hold** the button "enter vehicle" to open or close it. They close by themselves when you drive off or walk against them. |
 | Sunroof or folding roof | At the wheel: **hold** the button for the vehicle roof. A short press stays the turn signal. |
 | Spare key | F6: the roof when you sit in the car, or the part next to you when you stand beside it. It can be changed in the car list ("key" line). |
 
@@ -156,7 +184,7 @@ The plugin reads the game's actions, not fixed keys. Your own key settings and a
 
 - The body gets dents. Bumpers, doors, hood, trunk and wheels can come off. Fenders stay on.
 - Repair brings the car back, with its own rims, colors and glass.
-- In the launcher you can set how much a car takes: no damage, as the game, or double. You can also say which doors stay on, and that tires, wheels or lamps can't break. This works for the car you sit in.
+- In the launcher or in the shop you can set how much a car takes: no damage, as the game, or double. You can also say which doors stay on, and that tires, wheels or lamps can't break. This works for the car you sit in.
 
 ![Damage after a crash](images/08-crash-damage.jpg)
 
@@ -164,13 +192,13 @@ The plugin reads the game's actions, not fixed keys. Your own key settings and a
 
 - Tires, brake discs and calipers are always the game's own.
 - Rims come from the model or from the game.
-- Each car has its own wheel size, width and position, front and rear.
+- Each car has its own wheel size, width and position, front and rear. Height, tilt and track width can be changed in the shop.
 - With the model's own rims the tire can still go flat; the car then stands on its rim.
 
 ## Seats and people
 
-- Two people can sit in the car: driver and front passenger. The passenger comes along when the car changes its body.
-- When a new body comes and somebody sits in the back, that person gets out first.
+- Driver and front passenger sit in every car. A car with rear doors also has two seats in the back; a person sitting there was not looked at closely yet.
+- Passengers come along when the car changes its body. When the new body has no seats in the back, whoever sits there gets out first.
 - Seats, steering wheel and hands are placed for each model. The steering wheel turns.
 - Cars with a closed roof stay dry inside when it rains.
 
@@ -208,6 +236,9 @@ With the menu of Vise Forge there are a few extra pages under F4 > Extensions, a
 | Shop visits with buying and driving out | Several cars, registered and not |
 | Handling, damage settings, materials, curated liveries | Seen in the game on one or two cars only |
 | Folding roofs | Tried once with a part of another car, not on a real convertible |
+| Ride height | Seen in the game: what was bought stays |
+| Wheel tilt, engine power, top speed, grip and engine sound from the shop | Not checked while driving |
+| Part colors and original paint after a restart | Not tested |
 | Turn signals of cars in traffic, long drives, the horn | Not tested |
 
 What does not work: [TROUBLESHOOTING.md, known issues](TROUBLESHOOTING.md#known-issues).

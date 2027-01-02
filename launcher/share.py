@@ -174,10 +174,14 @@ def an_edit(e):
 def bounded(x, low, high):
     return min(max(num(x), low), high)
 
-def page_settings(d, out):
-    """what the pages Handling, Destruction, Audio, Lights, Cockpit, Collisions and Materials wrote: numbers within their limits and known names.
+def page_settings(d, out, nodes=()):
+    """what the pages Size, Handling, Destruction, Audio, Lights, Stance, Cockpit, Collisions, Materials and Part colors wrote: numbers within their limits and known names.
     Not here (LEFT_OUT): the parts and joints of "rig", which point into one PC's way of reading the model, and "upgrades"."""
-    import audiodata, cockpitdata, collisiondata, destructiondata, gamecars, handlingdata, lightsdata, materialsdata, zones
+    import audiodata, cockpitdata, collisiondata, destructiondata, gamecars, handlingdata, lightsdata, materialsdata, partcolordata, stancedata, zones
+    if d.get("size"):                                        # settings.json has it too ("config"): every build writes that anew from here
+        x = obj(d["size"]); g = dict(mode=token(x.get("mode") or "real", "real|custom|game|old"), percent=int(bounded(x.get("percent", 100), 80, 120)))
+        if g["mode"] == "game" and x.get("length") is not None: g["length"] = bounded(x["length"], 2, 10)
+        out["size"] = g
     h = obj(d.get("handling") or {}); g = {}
     values = {k: bounded(v, *(handlingdata.FIELDS[k][3:5] if k in handlingdata.FIELDS else (.5, 8))) for k, v in obj(h.get("values") or {}).items() if k in handlingdata.FIELDS or k == "reverse"}
     if values: g["values"] = values
@@ -194,6 +198,8 @@ def page_settings(d, out):
     sound = obj(d.get("audio") or {}).get("car")
     if sound: out["audio"] = dict(car=token(sound, "[a-z0-9_]{1,40}"))
     if lightsdata.glow(d) != 100: out["lights"] = dict(glow=lightsdata.glow(d))
+    g = {k: x for k, x in stancedata.values(d).items() if x}
+    if g: out["stance"] = g
     g = dict(cockpitdata.offsets(d))
     if cockpitdata.sitting(d): g["sit"] = cockpitdata.sitting(d)
     if g: out["cockpit"] = g
@@ -201,11 +207,19 @@ def page_settings(d, out):
     if any(g.values()): out["collisions"] = g
     areas = {z: (dict(color=name) if name == materialsdata.NO_COLOR else dict(color=name, finish=finish)) for z, name, finish in materialsdata.chosen(d)}
     if areas: out["materials"] = dict(areas=areas)
+    rows = []                                                # part colors: the second body color and the like, with the parts picked for them
+    for z in arr(obj(d.get("partcolors") or {}).get("zones") or [], 24):
+        obj(z); said = lambda k: z[k] if isinstance(z.get(k), str) else None
+        name = said("name") or ""; listed = lambda k: [x for x in arr(z.get(k) or [], 40) if isinstance(x, str)]
+        rows.append(dict(n=whole(z["n"], 1, len(partcolordata.NUMBERS)), name="" if PATHLIKE.search(name) else words(name, partcolordata.NAME_MAX), parts=listed("parts"), shop=listed("shop"), all=flag(bool(z.get("all"))),
+            add=[p for p in parts(z.get("add") or []) if p["node"] in nodes], drop=[p for p in parts(z.get("drop") or []) if p["node"] in nodes], color=said("color"), finish=said("finish"), surface=said("surface")))
+    rows = partcolordata.zones_of(dict(partcolors=dict(zones=rows)))     # the page's own rules: known colors, finishes, surfaces and parts
+    if rows: out["partcolors"] = dict(zones=rows)
 
 LEFT_OUT = dict(rig="the parts, hinges and joints you set (Model parts, Structure, Skeleton, Pivots)", upgrades="Upgrades")
 
-def the_doc(d, nodes, lost):
-    """launcher.json as far as it is the car and the player's choices. lost: gets a sentence for what this PC can't keep"""
+def the_doc(d, nodes, lost, materials=()):
+    """launcher.json as far as it is the car and the player's choices. lost: gets a sentence for what this PC can't keep; materials: the names in vehicle.glb"""
     obj(d); year = words(d.get("year"), 4); need(not year or re.fullmatch("[0-9]{4}", year))
     wheels = obj(d["wheels"]); out = dict(version=1, name=words(d.get("name")) or "Car", maker=words(d.get("maker"), 40), year=year, author=words(d.get("author"), 120), license=words(d.get("license"), 200),
         model=d["model"] if re.fullmatch("[a-z][a-z0-9_]{1,47}", str(d.get("model"))) else "car", paint=[whole(i, 0, 100_000) for i in arr(d.get("paint", []), 2000)], exclude=[n for n in map(name_in_file, arr(d.get("exclude", []), 5000)) if n in nodes],
@@ -249,8 +263,13 @@ def the_doc(d, nodes, lost):
         if "scale" in e: g["scale"] = num(e["scale"], .05, 5)
         if "turn" in e: g["turn"] = num(e["turn"], -360, 360)
         out["engine"] = g
-    page_settings(d, out)
-    if d.get("look"): out["look"] = {k: whole(v, 0, 1000) for k, v in obj(d["look"]).items() if k in startlook.PLACE}
+    page_settings(d, out, nodes)
+    if d.get("doors") in ("real", "old"): out["doors"] = d["doors"]      # rear doors of the game's own, or turned by the plugin as before
+    if d.get("curated"):                                     # original paint is on: the model's sheets that show it leave the body at build
+        names = [str(m).lower() for m in materials]; sheets = [x.lower() for x in arr(obj(d["curated"]).get("sheets") or [], 60) if isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_ .-]{1,80}", x)]
+        sheets = [x for x in sheets if any(re.match(r"vehicle_decal\w* "+re.escape(x)+r"(?![a-z0-9_])", m) for m in names)]
+        if sheets: out["curated"] = dict(sheets=sheets)
+    if d.get("look"): out["look"] = {k: whole(v, 0, 1000) for k, v in obj(d["look"]).items() if k in (*startlook.PLACE, startlook.NONE)}
     notes = [t for t in (words(n, 400) for n in arr(d.get("notes", []), 100)) if t and not private(t)]
     if notes: out["notes"] = notes
     ok = [r for r in arr(obj(d.get("seen") or {}).get("ok", []), 500) if isinstance(r, str) and r in ROLES]
@@ -340,7 +359,7 @@ def export(car, doc, target, author=None, license=None, say=print):
         glb, nodes, g = car_model((car/"vehicle.glb").read_bytes()); doc = dict(doc)
         for k, v in (("author", author), ("license", license)):
             if v is not None: doc[k] = v
-        doc.pop("file_says", None); lost = []; d = the_doc(doc, nodes, lost); d["file_says"] = said_of(car, doc, g["extras"]["sourceModel"]); layers, files = [], {}; names = {}
+        doc.pop("file_says", None); lost = []; d = the_doc(doc, nodes, lost, [m.get("name", "") for m in g.get("materials", [])]); d["file_says"] = said_of(car, doc, g["extras"]["sourceModel"]); layers, files = [], {}; names = {}
         for n, l in enumerate(arr(steps.load(car/"liveries.json", []), 100)):
             say("Packing the pictures"); x = a_layer(l, n); need(l.get("image"), "A picture of a livery or logo is missing. Add it again or remove that layer.")
             for key, areas in (("image", False), ("areas", True)):
@@ -448,8 +467,8 @@ def take(file, name=None, say=print):
             read = lambda n: fetch(z, listed, infos, n)
             steps.CARS.mkdir(parents=True, exist_ok=True); need(shutil.disk_usage(steps.CARS).free > sum(s for s, _ in listed.values())+200*MB, "There is not enough room on the drive for this car.")
             tmp = Path(tempfile.mkdtemp(prefix=".taking-", dir=steps.CARS))
-            say("Checking the 3D model"); glb, nodes, _ = car_model(read("vehicle.glb")); (tmp/"vehicle.glb").write_bytes(glb); del glb
-            say("Checking the choices"); lost = []; d = the_doc(parse(read("launcher.json")), nodes, lost)
+            say("Checking the 3D model"); glb, nodes, g = car_model(read("vehicle.glb")); (tmp/"vehicle.glb").write_bytes(glb); del glb
+            say("Checking the choices"); lost = []; d = the_doc(parse(read("launcher.json")), nodes, lost, [m.get("name", "") for m in g.get("materials", [])])
             if name is not None: d["name"] = words(name) or d["name"]
             folder, d["model"] = free_car(d["name"])
             layers, pictures = [], {}

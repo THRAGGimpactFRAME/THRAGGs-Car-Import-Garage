@@ -38,10 +38,10 @@ class Sheet(QWidget):
         self.setMinimumSize(420, 360)
         self.setCursor(Qt.CrossCursor)
         t = QPixmap(24, 24)                                 # a checkered ground: here the picture is see-through
-        t.fill(QColor("#34373d"))
+        t.fill(QColor("#474747"))
         q = QPainter(t)
-        q.fillRect(0, 12, 12, 12, QColor("#2a2c31"))
-        q.fillRect(12, 0, 12, 12, QColor("#2a2c31"))
+        q.fillRect(0, 12, 12, 12, QColor("#3c3c3c"))
+        q.fillRect(12, 0, 12, 12, QColor("#3c3c3c"))
         q.end()
         self.ground = QBrush(t)
         if work:
@@ -88,9 +88,9 @@ class Sheet(QWidget):
 
     def paintEvent(self, _):
         q = QPainter(self)
-        q.fillRect(self.rect(), QColor("#101114"))
+        q.fillRect(self.rect(), QColor("#1c1d1d"))
         if not self.work:
-            q.setPen(QColor("#a4a6ad"))
+            q.setPen(QColor("#b6b8b4"))
             q.drawText(self.rect(), Qt.AlignCenter, "Reading the picture…")
             return
         q.setRenderHints(QPainter.SmoothPixmapTransform | QPainter.Antialiasing)

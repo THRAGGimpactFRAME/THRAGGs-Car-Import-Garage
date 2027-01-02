@@ -8,7 +8,7 @@ from PySide6.QtCore import QByteArray, QSize, QStandardPaths, Qt, QThread, QTime
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
     QAbstractSpinBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QStackedWidget, QVBoxLayout, QWidget, QWidgetAction)
-import areas, arrivals, buildhooks, checks, colors, edits, extras, fit, gamecars, kinds, progress, removecar, setupwin, share, steps, toolpages, updater
+import hideparts, lampview, previewbar, areas, arrivals, buildhooks, checks, colors, edits, extras, fit, gamecars, kinds, progress, removecar, runnerbox, setupwin, share, stancedata, steps, toolpages, updater
 from areaview import AreaWindow
 from dialogs import AddCar, BeforeBuild, Finder, PickCar, RemovedCars, ShareCar, SharedCar, Trouble
 from garage import Garage, TakeOut
@@ -16,6 +16,7 @@ from history import TYPED, History, print_of
 from pick import PickPage
 from steps import CARS, ROOT, Problem
 from version import VERSION
+import guidepage, report, reportwin
 from ui import APP, STAGE, TITLE, GOOD, GLYPHS, MISSING, STYLE, UNSURE, Banner, CarGrid, CarTile, Float, ViewBar, Latest, Mark, MenuItem, Note, Slide, StepRow, Task, button, emptied, glyph_icon, grid, inner, label, memory, remember, row, spoken_node, tip, turn_icon, what_next
 from view3d import CarView
 HERE = Path(__file__).parent
@@ -42,7 +43,7 @@ SETTINGS = [("Name in the game", P_IDENTITY), ("Brand", P_IDENTITY), ("Year", P_
             ("Body color", P_COLORS), ("Own color", P_COLORS), ("Remove a piece of the car", P_COLORS), ("Make it glow", P_COLORS), ("The car's own logo", P_COLORS),
             ("Doors", P_PARTS), ("Hood and trunk", P_PARTS), ("Lamps", P_PARTS), ("Windows", P_PARTS), ("Seats", P_PARTS), ("Engine", P_PARTS), ("Optional parts", P_PARTS), ("Auto-select everything", P_PARTS),
             ("Rims", P_WHEELS), ("Wheel size", P_WHEELS), ("Wheel width", P_WHEELS), ("Wheels further out", P_WHEELS),
-            ("Add a livery", P_LIVERIES), ("Add a brand logo", P_LIVERIES), ("What is in the game", P_BUILD), ("Take out of the game", P_BUILD)]
+            ("Hide a part in the preview", P_PARTS), ("Seats, dashboard and trim", P_PARTS), ("Add a livery", P_LIVERIES), ("Add a brand logo", P_LIVERIES), ("What is in the game", P_BUILD), ("Take out of the game", P_BUILD)]
 SHARED = share.ENDING      # a finished car that somebody shared
 CAR_FILES, PICTURES = (".zip", ".rar", ".7z", ".rpf", ".yft", SHARED), (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 
@@ -85,12 +86,12 @@ class Window(QMainWindow):
         self.MENU = [P_CAR, P_IDENTITY, P_COLORS, P_PARTS, P_WHEELS, P_LIVERIES]+[P_TOOLS+k for k in range(len(self.classes))]+[P_TESTS, P_BUILD, P_LOGS]
         root = QWidget(); root.setObjectName("page"); self.setCentralWidget(root); out = QHBoxLayout(root); out.setContentsMargins(0, 0, 0, 0); out.setSpacing(0); out.addWidget(self.side()); col = QVBoxLayout(); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(0); out.addLayout(col, 1); col.addWidget(self.header())
         self.stack = QStackedWidget(); col.addWidget(self.stack, 1); self.stack.addWidget(self.start_page()); work = QWidget(); w = QHBoxLayout(work); w.setContentsMargins(0, 0, 0, 0); w.setSpacing(0); self.centre = self.middle(); w.addWidget(self.panel()); w.addWidget(self.centre, 1); self.stack.addWidget(work); self.stack.addWidget(self.garage); col.addWidget(self.bar()); self.finder = Finder(self)
-        self.timer = QTimer(self, singleShot=True, interval=500); self.timer.timeout.connect(self.store); self.gapper = QTimer(self, singleShot=True, interval=90); self.gapper.timeout.connect(self.wheel_gaps); self.clock = QTimer(self, interval=250); self.clock.timeout.connect(self.tick); self.keys(); QApplication.instance().focusChanged.connect(self.watch_field); self.paint_view(memory().get("paint", PAINTS[0])); self.refresh(); self.show_car(None); self.set_mode("home")
+        self.timer = QTimer(self, singleShot=True, interval=500); self.timer.timeout.connect(self.store); self.gapper = QTimer(self, singleShot=True, interval=90); self.gapper.timeout.connect(self.wheel_gaps); self.clock = QTimer(self, interval=250); self.clock.timeout.connect(self.tick); self.keys(); self.hider = hideparts.Hider(self); self.hider.told.append(self.pick.hide_text); self.lamps = lampview.LampView(self); self.lampbar = previewbar.LampStrip(self); self.crashbar = previewbar.CrashStrip(self); self.view.keep_clear(*self.view._panels_over, self.lampbar, self.crashbar); QApplication.instance().focusChanged.connect(self.watch_field); self.paint_view(memory().get("paint", PAINTS[0])); self.refresh(); self.show_car(None); guidepage.attach(self); self.set_mode("home")
     def keys(self):
         def key(k, do): q = QShortcut(QKeySequence(k), self, activated=do); return q
         key("Ctrl+Z", self.undo_last); key("Ctrl+Y", self.redo_last); key("Ctrl+Shift+Z", self.redo_last); key("Ctrl+O", lambda: self.garage.add() if self.browsing() else self.add()); key("Ctrl+G", lambda: self.browse(not self.browsing())); key("Ctrl+F", self.find_key); key("Ctrl+K", self.open_finder); key("Ctrl+V", self.paste); key("F11", self.full_screen)
         key("Ctrl+PgDown", lambda: self.step_page(1)); key("Ctrl+PgUp", lambda: self.step_page(-1))
-        self.single = [key("N", lambda: self.set_night(not self.view.night()) if self.mode == "car" else None), key("B", self.before_button.click), key("Del", self.delete)]      # off on a page with keys of its own
+        self.single = [key("N", lambda: self.set_night(not self.night_button.isChecked()) if self.mode == "car" else None), key("B", self.before_button.click), key("Del", self.delete)]      # off on a page with keys of its own
         for i, (v, _) in enumerate(VIEWS): self.single.append(key(str(i+1), self.vb[v].click))
         for i in range(5): key(f"Ctrl+{i+1}", lambda i=i: (self.browse(False), self.go(i)) if self.tabs.button(i).isEnabled() and self.right.isEnabled() else None)
         for k, d in (("[", -4), ("]", 4)): key(k, lambda d=d: self.pick.size.setValue(self.pick.size.value()+d))
@@ -104,15 +105,15 @@ class Window(QMainWindow):
     def side(self):
         w = self.left = QFrame(); w.setObjectName("side"); w.setFixedWidth(224); v = QVBoxLayout(w); v.setContentsMargins(0, 12, 0, 10); v.setSpacing(3)
         h = QHBoxLayout(); h.setContentsMargins(14, 0, 8, 6); h.setSpacing(10); h.addWidget(Mark(34)); self.brand = label("THRAGG's Car\nImport Garage", "brand", False); b = QVBoxLayout(); b.setSpacing(1); b.addWidget(self.brand); b.addWidget(label(f"{STAGE} {VERSION}", "stage", False)); h.addLayout(b, 1); v.addLayout(h)
-        self.search_button = button("Search          Ctrl+K", self.open_finder, "search", "Finds pages, settings and your cars."); self.search_button.setIcon(glyph_icon("search", "#a6a8b3")); h = QHBoxLayout(); h.setContentsMargins(10, 0, 10, 6); h.addWidget(self.search_button); v.addLayout(h)
+        self.search_button = button("Search          Ctrl+K", self.open_finder, "search", "Finds pages, settings and your cars."); self.search_button.setIcon(glyph_icon("search", "#b6b8b4")); h = QHBoxLayout(); h.setContentsMargins(10, 0, 10, 6); h.addWidget(self.search_button); v.addLayout(h)
         self.mine_button = MenuItem("My cars", "home", self.show_home, "The cars you added."); self.game_button = MenuItem("GTA 6 cars", "car", lambda: self.browse(True), "All cars of the game in lists. Each one has its own Variants list with your models.\nKey: Ctrl+G"); v.addWidget(self.mine_button); v.addWidget(self.game_button)
-        s = self.pagebox = QScrollArea(); s.setWidgetResizable(True); s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); s.setFocusPolicy(Qt.NoFocus); q, b = inner(1); s.viewport().setObjectName("inner"); self.carname = label("", "carname", False); b.addWidget(self.carname); self.tabs = QButtonGroup(self)
+        s = self.pagebox = QScrollArea(); s.setWidgetResizable(True); s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); s.setFocusPolicy(Qt.NoFocus); q, b = inner(1); s.viewport().setObjectName("inner"); self.carname = label("", "carname"); b.addWidget(self.carname); self.tabs = QButtonGroup(self)
         for i in self.MENU:
             name, icon = BUILTIN[i][:2] if i < P_TOOLS else tool_face(self.classes[i-P_TOOLS])
             m = MenuItem(name, icon, lambda i=i: self.go(i), f"Key: Ctrl+{i+1}" if i < 5 else ""); self.tabs.addButton(m, i); b.addWidget(m)
         b.addStretch(); s.setWidget(q); v.addWidget(s, 1); self.garage.lists.hide(); v.addWidget(self.garage.lists, 1)
         foot = QWidget(); f = QVBoxLayout(foot); f.setContentsMargins(12, 4, 12, 0); f.setSpacing(5); self.places = label("", "small"); f.addWidget(self.places); self.room_button = button("What can I take out?", self.choose_out, "", "Shows every model that is in the game now."); f.addWidget(self.room_button)
-        self.lmb_button = button("LMB folder", lambda: self.set_up(), "flat", "Which LMB your cars go into."); self.full_button = button("Full screen", self.full_screen, "flat", "The window over the whole screen, and back.", "F11"); f.addLayout(row(self.lmb_button, None, self.full_button)); self.update_button = button("Check for updates", self.update_look, "flat", f"You have version {VERSION}. Asks GitHub for a newer one. The launcher goes online only when you press this."); f.addLayout(row(self.update_button, None)); v.addWidget(foot); return w
+        self.lmb_button = button("Where I play", lambda: self.set_up(), "flat", "LMB, Tequila or CNF: where your cars go."); self.full_button = button("Full screen", self.full_screen, "flat", "The window over the whole screen, and back.", "F11"); f.addLayout(row(self.lmb_button, None, self.full_button)); self.update_button = button("Check for updates", self.update_look, "flat", f"You have version {VERSION}. Asks GitHub for a newer one. The launcher goes online only when you press this."); f.addLayout(row(self.update_button, None)); v.addWidget(foot); return w
 
     # ---- the start page: your cars ----
     def start_page(self):
@@ -152,7 +153,7 @@ class Window(QMainWindow):
         m.addAction("Open", lambda: (self.list.setCurrentItem(i), self.open_view()))
         if inside: m.addAction("Take out of the game", lambda: self.take_out(i.data(Qt.UserRole)))
         elif not own: m.addAction("Put back into the game", lambda: self.put_back(i.data(Qt.UserRole)))
-        m.addSeparator(); m.addAction(glyph_icon("removed", "#ff9f8c"), "Remove this car…", lambda: self.remove_car(d)); m.exec(self.list.viewport().mapToGlobal(at))
+        m.addSeparator(); m.addAction(glyph_icon("removed", "#ff8a7c"), "Remove this car…", lambda: self.remove_car(d)); m.exec(self.list.viewport().mapToGlobal(at))
     def open_view(self):
         """from the start page to the car that is chosen there"""
         if not self.car or self.mode == "car": return
@@ -180,8 +181,8 @@ class Window(QMainWindow):
         if not hasattr(self, "back_button"): return
         car = self.mode == "car"; name = self.car_title() if self.car else ""
         if car: i = self.pages.currentIndex(); self.crumb.setText(f"{name}   ›   {self.tabs.button(i).text()}" if self.doc else name)
-        else: self.crumb.setText("My cars" if self.mode == "home" else "GTA 6 cars")
-        [b.setVisible(car) for b in (self.back_button, self.forward_button)]; self.saved.setVisible(self.mode != "home"); self.saved.setText(self.saved_at if self.saved_at else "Every change is saved" if self.doc else "")
+        else: self.crumb.setText({"home": "My cars", "guide": "Guide"}.get(self.mode, "GTA 6 cars"))
+        [b.setVisible(car) for b in (self.back_button, self.forward_button)]; self.saved.setVisible(self.mode not in ("home", "guide")); self.saved.setText(self.saved_at if self.saved_at else "Every change is saved" if self.doc else "")
         if car and self.pages.currentIndex() in self.MENU:
             at = self.MENU.index(self.pages.currentIndex()); on = lambda side: any(self.tabs.button(i).isEnabled() for i in side); self.back_button.setEnabled(bool(self.doc) and on(self.MENU[:at])); self.forward_button.setEnabled(bool(self.doc) and on(self.MENU[at+1:]))
         self.carname.setText(name.upper()[:34])
@@ -191,14 +192,15 @@ class Window(QMainWindow):
 
     def set_mode(self, m):
         """"home" = your cars, "car" = one car with its pages, "game" = the lists of the game's cars"""
-        self.mode = m; self.stack.setCurrentIndex({"home": 0, "car": 1, "game": 2}[m]); game = m == "game"
+        self.mode = m; self.stack.setCurrentIndex({"home": 0, "car": 1, "game": 2}[m]) if m != "guide" else self.stack.setCurrentWidget(self.guide); game = m == "game"
         self.garage.lists.setVisible(game); self.pagebox.setVisible(m == "car"); self.mine_button.setChecked(m == "home"); self.game_button.setChecked(game); self.left_stretch()
         self.main.setVisible(m == "car"); self.out_button.setVisible(m == "car"); self.room_line(); self.crumbs()
         if m != "car": [q.setEnabled(True) for q in getattr(self, "single", [])]
         if m == "home": self.filter()
+        if hasattr(self, "guide"): self.guide.moved(m)
     def left_stretch(self):
         """without a car's pages and without the lists, the lines at the bottom of the menu stay at the bottom"""
-        v = self.left.layout(); need = self.mode == "home"
+        v = self.left.layout(); need = self.mode in ("home", "guide")
         if need and not getattr(self, "spacer", None): v.insertStretch(v.count()-1, 1); self.spacer = True
         elif not need and getattr(self, "spacer", None): v.takeAt(v.count()-2); self.spacer = None
     def browsing(self): return self.mode == "game"
@@ -252,7 +254,7 @@ class Window(QMainWindow):
         def work(task):
             for d, f in want:
                 q = QImage(str(f)) if f.is_file() else QImage()
-                if not q.isNull(): q = q.scaled(312, 176, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation); task.half((d, q.copy((q.width()-312)//2, (q.height()-176)//2, 312, 176)))
+                if not q.isNull(): q = q.scaled(464, 261, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation); task.half((d, q.copy((q.width()-464)//2, (q.height()-261)//2, 464, 261)))
         self.thumbs = None; QTimer.singleShot(0, lambda: setattr(self, "thumbs", Task(work, lambda _: None, lambda x: self.set_picture(*x))))
     def set_picture(self, d, q):
         for i in range(self.list.count()):
@@ -283,13 +285,14 @@ class Window(QMainWindow):
         for i, (k, n) in enumerate(VIEWS): b = button(n, lambda k=k: self.look(k), "view", {"inside": "From between the seats. Drag to look around.", "below": "The underbody."}.get(k, ""), str(i+1)); b.setCheckable(True); self.vb[k] = b; h.addWidget(b)
         h = t.second
         def slider(name, lo, hi, do, tip_):
-            q = QSlider(Qt.Horizontal); q.setRange(lo, hi); q.setFixedWidth(84); q.setToolTip(tip_); q.setAccessibleName(name); q.valueChanged.connect(do); l = label(name, "small", False); l.setToolTip(tip_); h.addWidget(l); h.addWidget(q); return q, l
+            q = QSlider(Qt.Horizontal); q.setRange(lo, hi); q.setMinimumWidth(34); q.setMaximumWidth(84); q.setToolTip(tip_); q.setAccessibleName(name); q.valueChanged.connect(do); l = label(name, "small", False); l.setToolTip(tip_); h.addWidget(l); h.addWidget(q); return q, l
         self.open_slider = slider("Open", 0, 100, self.open_parts, "Opens doors, hood and trunk in the preview.")
         self.steer_slider = slider("Steer", -35, 35, lambda x: self.view.set_steer(x) if hasattr(self.view, "set_steer") else None, "Turns the front wheels in the preview.")
         self.night_button = button("Lights", lambda: self.set_night(self.night_button.isChecked()), "view", "Night: shows what the lamps light up in the dark.", "N"); self.wire_button = button("Wireframe", lambda: self.view.set_wireframe(self.wire_button.isChecked()), "view", "Shows the edges of all triangles.")
         self.before_button = button("Original", self.before, "view", "Before and after: shows the car as it came, without your changes.", "B"); [b.setCheckable(True) for b in (self.before_button, self.night_button, self.wire_button)]
         self.color_button = button("Color", lambda: None, "view", "Only for this preview: in the game the mod shop sets the body color."); self.color_button.setIcon(colors.dot(PAINTS[0], 14)); m = QMenu(self); a = QWidgetAction(m); q = colors.Swatches([("", c) for c in PAINTS]+colors.paints(), 7); q.picked.connect(lambda c: (self.paint_view(c), m.close())); q.layout().setContentsMargins(8, 8, 8, 8); a.setDefaultWidget(q); m.addAction(a); self.color_button.setMenu(m)
-        [h.addWidget(b) for b in (self.night_button, self.wire_button, self.before_button, self.color_button)]
+        self.crash_button = button("Crash", lambda: self.crashbar.open() if self.crash_button.isChecked() else self.crashbar.close_(), "view", "Shows how the body bends when it is hit. Your car stays as it is."); self.crash_button.setCheckable(True)
+        [h.addWidget(b) for b in (self.night_button, self.crash_button, self.wire_button, self.before_button, self.color_button)]
         if not hasattr(self.view, "set_steer"): [x.hide() for x in self.steer_slider]
         if not hasattr(self.view, "set_wireframe"): self.wire_button.hide()
         return t
@@ -312,13 +315,13 @@ class Window(QMainWindow):
     def look(self, k): self.view.look(k); self.view_is(k)
     def view_is(self, k):
         if hasattr(self, "vb"): [b.setChecked(n == k) for n, b in self.vb.items()]
-    def place(self): self.homedrop.setGeometry(self.home.rect().adjusted(24, 24, -24, -24)); self.finder.place(); r = self.view.rect(); self.empty.setGeometry(r.adjusted(24, 24, -24, -24)); self.info.setFixedWidth(min(520, max(r.width()-32, 200))); self.info.setFixedHeight(self.info.heightForWidth(self.info.width())); self.info.move((r.width()-self.info.width())//2, r.height()-self.info.height()-18); self.card.place(); self.drop.setGeometry(r.adjusted(24, 24, -24, -24))
+    def place(self): [x.place() for x in (self.hider.bar, self.lampbar, self.crashbar) if x.isVisible()] if hasattr(self, "crashbar") else None; self.homedrop.setGeometry(self.home.rect().adjusted(24, 24, -24, -24)); self.finder.place(); r = self.view.rect(); self.empty.setGeometry(r.adjusted(24, 24, -24, -24)); self.info.setFixedWidth(min(520, max(r.width()-32, 200))); self.info.setFixedHeight(self.info.heightForWidth(self.info.width())); self.info.move((r.width()-self.info.width())//2, r.height()-self.info.height()-18); self.card.place(); self.drop.setGeometry(r.adjusted(24, 24, -24, -24))
     def resizeEvent(self, e):
         super().resizeEvent(e); w, h = self.width(), self.height(); self.left.setFixedWidth(196 if w < 1140 else 224 if w < 1700 else 248); self.right.setFixedWidth(372 if w < 1140 else 400 if w < 1700 else 430); self.brand.setStyleSheet("font-size: 13px" if w < 1140 else ""); self.banner.setMaximumHeight(112 if h < 720 else 170); self.banner.setMinimumHeight(112 if h < 720 else 170); self.banner.title.setVisible(h >= 720); self.menu_fit(); self.place()
     def menu_fit(self):
         """a low window has less room for the menu: shorter lines, and the count of places goes"""
-        h = self.height(); items = len(self.tabs.buttons())+2; tall = 24 if h < 720 else 26 if items*30+230 > h else 29
-        for m in (*self.tabs.buttons(), self.mine_button, self.game_button): m.set_tall(tall)
+        h = self.height(); items = len(self.tabs.buttons())+4; tall = 24 if h < 720 else 26 if items*30+230 > h else 29
+        for m in (*self.tabs.buttons(), self.mine_button, self.game_button, *([self.guide_button] if hasattr(self, "guide_button") else [])): m.set_tall(tall)
         self.places.setVisible(h >= 720 and not self.browsing())
     def showEvent(self, e): super().showEvent(e); QTimer.singleShot(0, self.place); [QTimer.singleShot(300+150*k, self.set_page) for k in range(5)]
     def eventFilter(self, w, e):
@@ -330,7 +333,13 @@ class Window(QMainWindow):
         if not l: return False
         k = .05 if e.modifiers() & Qt.ShiftModifier else .01; l["center"] = [round(l["center"][0]+d[0]*k, 4), round(l["center"][1]+d[1]*k, 4)]; self.livery_numbers(l); self.draw(); self.touched("livery-move"); return True
     def paint_view(self, c): q = QColor(c); self.view.set_paint_color(q.redF(), q.greenF(), q.blueF()); self.color_button.setIcon(colors.dot(q, 14)); remember("paint", q.name())
-    def set_night(self, on): self.view.set_night(on); self.night_button.setChecked(on); self.pick.lights(); self.pick.paint()
+    def set_night(self, on):
+        """the lamps of the car are tried out: dark around it, and the strip with their switches (not on the page Lights, which has its own)"""
+        self.view.set_night(on); self.night_button.setChecked(on)
+        if on and not self.on_lights() and self.doc and self.view.scene: self.crashbar.hide(); self.crash_button.setChecked(False); self.lampbar.open()
+        else: self.lampbar.close_()
+        self.pick.paint()
+    def on_lights(self): t = self.tool_at.get(self.pages.currentIndex()); return bool(t and t.ID == "lights")
     def leave_out(self):
         """wheels of the car file and optional parts that are off: not to be seen, not to be clicked. "Original" shows the optional parts"""
         self.view.set_wheel_nodes([n for n in self.doc["exclude"] if not (self.before_button.isChecked() and extras.is_one(n))])
@@ -391,11 +400,11 @@ class Window(QMainWindow):
     def enter_tool(self, i):
         t = self.fresh(i)
         if t:
-            self.entered = i; self.call(t, "enter"); [q.setEnabled(not t.OWNS_KEYS) for q in self.single]; self.stage(self.call(t, "stage"))
+            self.entered = i; (self.lampbar.close_(), self.crashbar.close_()) if t.ID == "drive" else None; self.call(t, "enter"); [q.setEnabled(not t.OWNS_KEYS) for q in self.single]; self.stage(self.call(t, "stage"))
     def leave_tool(self):
         i, self.entered = self.entered, None
         if i is None or not self.tool_at.get(i): return
-        self.call(self.tool_at[i], "leave"); [q.setEnabled(True) for q in self.single]; self.stage(None)
+        self.call(self.tool_at[i], "leave"); self.set_night(True) if self.night_button.isChecked() and self.doc and not self.lampbar.isVisible() and self.tool_at[i].ID == "drive" else None; [q.setEnabled(True) for q in self.single]; self.stage(None)
     def stage(self, widget):
         """a page's own widget in the place of the 3D view; None = the view again"""
         if widget is not None:
@@ -421,9 +430,9 @@ class Window(QMainWindow):
 
     def go(self, i):
         if not 0 <= i < self.pages.count(): return
-        if self.mode == "home" and self.car: self.set_mode("car")
+        if self.mode in ("home", "guide") and self.car: self.set_mode("car")
         self.leave_tool(); self.set_page(i); self.tabs.button(i).setChecked(True); QTimer.singleShot(0, lambda: self.pagebox.ensureWidgetVisible(self.tabs.button(self.pages.currentIndex()), 0, 8)); was = self.pages.currentIndex(); self.pages.setCurrentIndex(i); self.unselect(); self.view.set_hover(i == P_COLORS); self.view.set_hover_names(i != P_LIVERIES); self.tip.hide(); self.pick.show(i == P_PARTS); self.finder.hide()
-        if was != i: self.rest_view()
+        if was != i: self.rest_view(); self.crashbar.close_() if hasattr(self, "crashbar") else None
         if i != P_LIVERIES: self.view.set_active_livery(None)
         elif self.livery(): self.view.set_active_livery(self.livery()["id"]) if self.view.flat_side() else self.livery_row(self.llist.currentRow())
         if self.doc and self.view.scene and not self.limited(): self.own_badge(self.shown())
@@ -514,7 +523,7 @@ class Window(QMainWindow):
         self.testbox.addWidget(label("Nothing to fix: this car is ready to build." if not n else f"{n} thing{'s' if n > 1 else ''} to look at."+(" The red ones stop a build." if any(x[0] for x in found) else " You can also build the car as it is."), "dim"))
         for hard, text, name, page in sorted(found, key=lambda x: not x[0]):
             w = Note(text, name, (lambda p=page: self.show_problem(p)) if page is not None else None)
-            if hard: w.setStyleSheet("QFrame#note { background: #2e2022; border: 1px solid #7a3b34; }"); w.text.setStyleSheet("color: #ff9f8c")
+            if hard: w.setStyleSheet("QFrame#note { background: #3d3230; border: 1px solid #3d3230; }"); w.text.setStyleSheet("color: #ff8a7c")
             self.testbox.addWidget(w)
         self.tabs.button(P_TESTS).set_more(str(n) if n else "✓", UNSURE if n else GOOD)
     def show_problem(self, page):
@@ -527,7 +536,7 @@ class Window(QMainWindow):
     # ---- build ----
     def page_build(self, v):
         card = QFrame(); card.setObjectName("card"); b = QVBoxLayout(card); b.setContentsMargins(14, 12, 14, 12); b.setSpacing(5); self.state_big = label("", "h1"); self.state_more = label("", "dim"); self.build_say = label("", "small"); self.build_bar = QProgressBar(); self.build_bar.setTextVisible(False); self.build_bar.setFixedHeight(6); [b.addWidget(x) for x in (self.state_big, self.state_more, self.build_say, self.build_bar)]; v.addWidget(card)
-        v.addWidget(label("The orange button at the bottom builds this car and puts it into the game.", "small")); self.to_look = button("See what to look at first", lambda: self.go(P_TESTS)); v.addWidget(self.to_look); self.out_button2 = button("Take out of the game", self.take_out, tip_="Its files stay here, so you can put it back."); v.addWidget(self.out_button2)
+        v.addWidget(label("The yellow button at the bottom builds this car and puts it into the game.", "small")); self.to_look = button("See what to look at first", lambda: self.go(P_TESTS)); v.addWidget(self.to_look); self.out_button2 = button("Take out of the game", self.take_out, tip_="Its files stay here, so you can put it back."); v.addWidget(self.out_button2)
         v.addSpacing(8); v.addWidget(label("In the game now", "h2")); self.ingame = QListWidget(); self.ingame.setObjectName("box"); self.ingame.setFixedHeight(150); self.ingame.setVerticalScrollMode(QListWidget.ScrollPerPixel); self.ingame.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.ingame.setFocusPolicy(Qt.NoFocus); v.addWidget(self.ingame); self.places2 = label("", "small"); v.addWidget(self.places2); v.addWidget(button("What can I take out?", self.choose_out, tip_="Shows every model that is in the game now."))
         v.addSpacing(14); v.addWidget(label("Remove", "h2")); self.remove_button2 = button("Remove this car", self.remove_car, "danger"); v.addLayout(row(self.remove_button2, None))
     def fill_build(self):
@@ -567,7 +576,7 @@ class Window(QMainWindow):
     def fill_logs(self):
         self.logs.clear(); self.logtext.hide(); self.logmore.setText("Show the technical text"); self.entries = self.log_entries() if self.car else []
         for when, title, good, say, f in self.entries:
-            t = datetime.datetime.fromtimestamp(when); i = QListWidgetItem(f"{title}\n{t.day} {t:%B}, {t:%H:%M} · {'went through' if good else 'did not work'}"); i.setIcon(colors.dot(QColor(GOOD if good else "#ff9f8c"), 12)); self.logs.addItem(i)
+            t = datetime.datetime.fromtimestamp(when); i = QListWidgetItem(f"{title}\n{t.day} {t:%B}, {t:%H:%M} · {'went through' if good else 'did not work'}"); i.setIcon(colors.dot(QColor(GOOD if good else "#ff8a7c"), 12)); self.logs.addItem(i)
         n = len(self.entries); [w.setVisible(bool(n)) for w in (self.logs, self.logsay, self.logmore)]; self.lognone.setVisible(not n); self.logs.setCurrentRow(0) if n else None
     def log_row(self, k):
         if not 0 <= k < len(self.entries): return self.logsay.setText("")
@@ -673,7 +682,7 @@ class Window(QMainWindow):
     # ---- bottom: progress and the big button ----
     def bar(self):
         w = self.bottom = QFrame(); w.setObjectName("bar"); h = QHBoxLayout(w); h.setContentsMargins(16, 9, 16, 9); h.setSpacing(12); q, v = inner(5); self.status = label("Ready.", "dim", True); self.busy = QProgressBar(); self.busy.setTextVisible(False); self.busy.setFixedHeight(6); self.busy.hide(); v.addStretch(); v.addWidget(self.status); v.addWidget(self.busy); v.addStretch(); self.cancel_button = button("Stop", self.cancel, tip_="Stops this step. Nothing of it goes into the game."); self.cancel_button.hide()
-        self.out_button = button("Take out of the game", self.take_out, tip_="Its files stay here, so you can put it back."); self.main = button("Build and put into the game", self.install, "main"); h.addWidget(q, 1); h.addWidget(self.cancel_button); h.addWidget(self.out_button); h.addWidget(self.main); return w
+        self.out_button = button("Take out of the game", self.take_out, tip_="Its files stay here, so you can put it back."); self.main = button("Build and put into the game", self.install, "main"); self.fits = runnerbox.StateLine(lambda: self.set_up()); h.addWidget(q, 1); h.addWidget(self.cancel_button); h.addWidget(self.fits); h.addWidget(self.out_button); h.addWidget(self.main); return w
     def hint(self, text):
         if not self.job: self.status.setText(text)
 
@@ -682,7 +691,7 @@ class Window(QMainWindow):
         if self.job: return self.trouble("One step is still running. Wait until it is done.")
         self.job = Job(work, kind); self.card.hide(); self.busy.setRange(0, 0); self.busy.show(); self.cancel_button.setText("Stop"); self.cancel_button.setEnabled(True); self.cancel_button.show(); self.lock(True); self.job.say.connect(lambda t: self.tick()); self.clock.start(); self.status.setText("One moment…")
         def end(call, *a):
-            j = self.job; self.job = None; self.clock.stop(); self.busy.hide(); self.cancel_button.hide(); self.setWindowTitle(TITLE); self.lock(False); j.wait(); call(*a)
+            j = self.job; self.job = None; self.clock.stop(); self.busy.hide(); self.cancel_button.hide(); self.setWindowTitle(TITLE); self.lock(False); j.wait(); call(*a); self.fits.refresh()
             if self.closing: self.close()
         def bad(call, *a): undone() if undone else None; call(*a)
         self.job.done.connect(lambda r: end(done, r)); self.job.failed.connect(lambda t, more, j=self.job: end(bad, self.trouble, t, more, *([safe] if safe and not j.held else []))); self.job.stopped.connect(lambda: end(bad, self.hint, "Stopped. Nothing was changed in the game.")); self.job.start()
@@ -703,7 +712,8 @@ class Window(QMainWindow):
         if not on: self.buttons()
         self.build_progress()
     def trouble(self, text, more="", safe=""):
-        self.status.setText("Stopped."); Trouble(self, text, more, safe).exec()
+        self.status.setText("Stopped."); w = Trouble(self, text, more, safe); w.exec()
+        if w.tell: reportwin.bug(self, text, more)
     def question(self, text, yes, no="Cancel"):
         """True = the user pressed the button that is called `yes`.
         Escape and the close button of the question are always the choice that loses nothing: `no`, or `yes` when it is `no` that throws something away ("Replace …")"""
@@ -712,7 +722,7 @@ class Window(QMainWindow):
         now = self.now(); self.out_button.setEnabled(bool(now and now[3])); back = bool(now and not now[2] and not now[3]); self.main.setEnabled(bool(self.doc) or back); self.right.setEnabled(bool(self.doc) and not self.job); self.main.setText("Put back into the game" if back else "Build again and update" if self.doc and now and now[3] else "Build and put into the game"); self.undo_buttons(); [b.setEnabled(bool(now)) for b in (*self.vb.values(), self.before_button, self.night_button, self.color_button, self.wire_button, self.open_slider[0], self.steer_slider[0])]; self.plan()
     def undo_buttons(self):
         for b, by, does, key, none in ((self.undo_button, -1, "Takes back", "Ctrl+Z", "Nothing to take back yet. Every change you make to this car can be taken back here."), (self.redo_button, 1, "Does again", "Ctrl+Y or Ctrl+Shift+Z", "Nothing to do again. After Undo, this brings the change back.")):
-            what = self.history.next_change(by, kinds.NAMES) if self.doc else ""; b.setEnabled(bool(what) and not self.job); b.setToolTip(tip(f"{does}: {what}." if what else none, key))
+            what = (self.hider.does(by) if hasattr(self, "hider") else "") or self.history.next_change(by, kinds.NAMES) if self.doc else ""; b.setEnabled(bool(what) and not self.job); b.setToolTip(tip(f"{does}: {what}." if what else none, key))
 
     # ---- one car ----
     def file3d(self, own):
@@ -721,7 +731,7 @@ class Window(QMainWindow):
         return self.car/"vehicle.glb" if own else steps.own_body(self.car)
     def show_car(self, now):
         self.leave_tool(); self.rest_view(); self.stale = set(self.tool_at); self.saved_at = ""; self.dirty = False
-        self.welcome = ""; self.car = self.doc = self.own_logos = self.body = None; self.sel = None; self.liveries = []; self.history.clear(); self.view.set_liveries([], "."); self.view.set_scene(None); self.before_button.setChecked(False); self.view.set_before(False); self.empty.setVisible(not now); self.orlist.setVisible(self.list.count() > 0); self.card.hide(); self.info.hide(); self.viewbar.setVisible(bool(now)); self.wire_button.setChecked(False); self.view.set_wireframe(False) if hasattr(self.view, "set_wireframe") else None
+        self.welcome = ""; self.car = self.doc = self.own_logos = self.body = None; self.sel = None; self.liveries = []; self.history.clear(); (self.hider.new_car(), self.crashbar.new_car(), self.lampbar.close_()) if hasattr(self, "crashbar") else None; self.view.set_liveries([], "."); self.view.set_scene(None); self.before_button.setChecked(False); self.view.set_before(False); self.empty.setVisible(not now); self.orlist.setVisible(self.list.count() > 0); self.card.hide(); self.info.hide(); self.viewbar.setVisible(bool(now)); self.wire_button.setChecked(False); self.view.set_wireframe(False) if hasattr(self.view, "set_wireframe") else None
         if now:
             d, model, own, inside = now; self.car = Path(d); self.doc = steps.load(self.car/"launcher.json") if own else None; trackhawk = model.startswith("rcb_trackhawk")
             if not own:
@@ -767,6 +777,7 @@ class Window(QMainWindow):
 
     def scene_ready(self, scene):
         if not self.view.scene or not self.car: return
+        self.hider.again(); self.set_night(True) if self.night_button.isChecked() else None
         if self.limited(): self.inner_sides(); self.wheels(); self.draw(); car = self.car; QTimer.singleShot(1200, lambda: self.find_logos() if car == self.car else None); self.snaps(); self.hint("This ready-made car can get your own liveries and logos.")
         elif self.doc:
             self.leave_out(); self.pick.opt.look(); self.roles(); self.wheels(); self.rims_look() if self.doc.get("own_rims") else None; self.draw(); self.hint(self.welcome or "Ready."); self.welcome = ""; self.go(self.pages.currentIndex()) if self.mode == "car" else None; car = self.car; QTimer.singleShot(1500, lambda: self.pick.search_when_new() if car == self.car else None)
@@ -786,7 +797,7 @@ class Window(QMainWindow):
         if f.is_file() and f.stat().st_mtime >= new: return
         self.thumb_now()
     def thumb_now(self):
-        q = self.view.grab_picture(624, 352, "three"); car = str(self.car); self.set_picture(car, q.scaled(312, 176, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).copy(0, 0, 312, 176)); self.saving = Task(lambda _: q.save(car+"/thumb.png"), lambda _: None)
+        q = self.view.grab_picture(624, 352, "three"); car = str(self.car); self.set_picture(car, q.scaled(464, 261, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).copy(0, 0, 312, 176)); self.saving = Task(lambda _: q.save(car+"/thumb.png"), lambda _: None)
 
     def put(self, k, x):
         if self.quiet or not self.doc: return
@@ -869,6 +880,8 @@ class Window(QMainWindow):
     def redo_last(self): self.back_or_forth(1)
     def back_or_forth(self, by):
         if not self.doc or self.job: return
+        hid = self.hider.go(by)
+        if hid: self.undo_buttons(); return self.hint(("Undone" if by < 0 else "Done again")+f": {hid}.")
         l = self.livery(); what = self.history.next_change(by, kinds.NAMES); changed = self.history.go(by)
         if not changed: return
         self.dirty = True; self.timer.start(); self.undo_buttons()
@@ -984,7 +997,7 @@ class Window(QMainWindow):
         if not d or not s: return
         plain = dict(d, select={}, body={}); self.hint("Looking for the logos…")
         def work():
-            new = []; auto = steps.find_parts(car, plain)      # the same search as Auto-select: emblem, lettering and badges
+            new = []; auto = steps.find_parts(car, plain, partial=True)      # the same search as Auto-select: emblem, lettering and badges
             for side in ("front", "rear"):
                 mats = {}
                 for x in (auto.get(f"color_logo_{side}") or {}).get("parts", []): mats.setdefault(x["mat"], []).append((x["node"], x.get("tris"), sum(b-a+1 for a, b in x["tris"]) if x.get("tris") else len(s.triangles(x["node"], x["mat"]))))
@@ -1006,7 +1019,7 @@ class Window(QMainWindow):
         if not d: return
         f = d["fit"]; s = d["measured"]["scale"]; at = {}
         for k, (x, y, z) in d["wheels"].items(): at[k] = ((-1 if x < 0 else 1)*fit.HUB["front" if k[1] == "f" else "rear"]/s, y, z)
-        rims, sizes = self.rims_shown(); view.set_rims(rims); view.set_wheels(at, f["radius_front"]/s, f["radius_rear"]/s, f["width"]/s, f["out_front"]/s, f["out_rear"]/s, rims=sizes); self.gapper.start() if view is self.view and self.doc and not self.limited() else None
+        at = stancedata.places(d, at, s); rims, sizes = self.rims_shown(); view.set_rims(rims); view.set_wheels(at, f["radius_front"]/s, f["radius_rear"]/s, f["width"]/s, f["out_front"]/s, f["out_rear"]/s, rims=sizes); stancedata.tilt(view, d); self.gapper.start() if view is self.view and self.doc and not self.limited() else None
     def wheel_gaps(self):
         try: g = self.view.gap_report()
         except Exception: g = None
@@ -1067,7 +1080,7 @@ class Window(QMainWindow):
     def livery_list(self, at=-1):
         self.quiet = True; self.llist.clear()
         for l in self.liveries: i = QListWidgetItem(self.livery_title(l)+f"\n{dict(SIDES).get(l['side'], '')}{' and right' if l.get('both') and l['side'] == 'left' else ' and left' if l.get('both') else ''}"); i.setIcon(self.small(l)); i.setSizeHint(QSize(100, 48)); self.llist.addItem(i); i.setHidden(bool(l.get("cur")))          # a curated design is many layers: it has its own page
-        at = -1 if 0 <= at < len(self.liveries) and self.liveries[at].get("cur") else at; made = len({l["cur"] for l in self.liveries if l.get("cur")}); self.lcur.setText(f"{made} curated liver{'y' if made == 1 else 'ies'}: open Curated Liveries"); self.lcur.setVisible(bool(made) and self.tool_page("curated") is not None)
+        at = -1 if 0 <= at < len(self.liveries) and self.liveries[at].get("cur") else at; made = len({l["cur"] for l in self.liveries if l.get("cur") and not l["cur"].startswith("0000")}); self.lcur.setText(f"{made} curated liver{'y' if made == 1 else 'ies'}: open Curated Liveries"); self.lcur.setVisible(bool(made) and self.tool_page("curated") is not None)
         self.llist.setCurrentRow(at); self.quiet = False; n = sum(not l.get("cur") for l in self.liveries); self.llist.setFixedHeight(min(n, 3)*50+12); none = self.no_pictures(); self.addrow.setVisible(not none); self.lnone.setText(NO_PICTURES if none else "No picture yet."); self.llist.setVisible(bool(n)); self.lnone.setVisible(none or not n and not made); self.livery_row(at)
     def tool_page(self, id_):
         """the number of a page of its own, or None when it did not load"""
@@ -1076,7 +1089,7 @@ class Window(QMainWindow):
         """a small picture for the list"""
         f = self.car/l["image"]; k = (str(f), f.stat().st_mtime_ns if f.is_file() else 0); keep = self.__dict__.setdefault("smalls", {})
         if k not in keep:
-            p = QPixmap(112, 68); p.fill(QColor("#3a3d44")); q = QImage(str(f))
+            p = QPixmap(112, 68); p.fill(QColor("#4d4d4d")); q = QImage(str(f))
             if not q.isNull(): from PySide6.QtGui import QPainter; q = q.scaled(104, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation); t = QPainter(p); t.drawImage((112-q.width())//2, (68-q.height())//2, q); t.end()
             keep[k] = QIcon(p); keep[k].addPixmap(p, QIcon.Selected)
         return keep[k]
@@ -1129,9 +1142,9 @@ class Window(QMainWindow):
         if q.isNull(): return self.trouble("This picture can't be opened. Save it as a PNG file and try again.")
         if max(q.width(), q.height()) > 4096: q = q.scaled(4096, 4096, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         n = uuid.uuid4().hex[:6]; (self.car/"livery").mkdir(exist_ok=True); rel = f"livery/{n}_{steps.slug(Path(f).stem)}.png"; q.save(str(self.car/rel), "PNG", 80); s = self.view.flat_side() or "left"; s = s if not logo or s == "rear" else "front"
-        self.liveries.append(dict(id=n, image=rel, side=s, center=self.middle_of(s), width=.12 if logo else 1.2, rotate=0, both=s in ("left", "right"), on="paint" if logo else "doors", color=None, flip=False, kind="logo" if logo else "livery", design=(Path(f).stem.replace("_", " ").replace("-", " ").strip().title() or "Custom")[:40])); self.on_badge(self.liveries[-1]); self.draw(); self.livery_list(len(self.liveries)-1); self.touched(); self.livery_areas()
+        self.liveries.append(dict(id=n, image=rel, side=s, center=self.middle_of(s), width=.12 if logo else 1.2, rotate=0, both=s in ("left", "right"), on="paint" if logo else "doors", color=None, flip=False, kind="logo" if logo else "livery", design=(Path(f).stem.replace("_", " ").replace("-", " ").strip().title() or "Custom")[:40])); note = self.on_badge(self.liveries[-1]); self.draw(); self.livery_list(len(self.liveries)-1); self.touched(); self.livery_areas()
         if logo and self.hand(): self.hint("Put the logo in its place. In the mod shop you choose between it and the car's own logo.")
-        elif logo: self.hint("Put the logo in its place, then press \"Remove the car's own badge here\".")
+        elif logo: self.hint((note+" " if note else "")+"Put the logo in its place, then press \"Remove the car's own badge here\".")
         else: self.hint("Drag the picture to its place on the car.")
     def on_badge(self, l):
         """a new logo starts where the car's own one is, or else just below the edge of the hood or trunk"""
@@ -1141,15 +1154,16 @@ class Window(QMainWindow):
         if not self.hand() and self.view.scene:
             import badge
             b = badge.find(self.view.scene, l["side"], self.doc["exclude"])
-            if b: l["center"] = [b[0], b[1]]; l["width"] = round(min(max(b[2]*1.15, .08), .4), 3); return
+            if b: l["center"] = [b[0], b[1]]; l["width"] = round(min(max(b[2]*1.15, .08), .4), 3); return None if b[3] >= .6 else "This may not be the car's own badge: the place is a guess."
         if q: l["center"] = [-q[0] if end == "f" else q[0], q[1]]; l["width"] = round(min(max(q[2]*1.2, .08), .4), 3); return
         y = known[end][1] if known else pieces.spot(steps.own_body(self.car) if self.hand() else self.car/"vehicle.glb", end)
         if y is not None: l["center"] = [0, min(y, l["center"][1]+.3)]
+        if not self.hand(): return "No badge found on this car: the place is a guess."
     def livery_set(self, k, x):
         l = self.livery()
         if self.quiet or not l: return
         l[k] = x
-        if k == "side": l["both"] = l.get("both", False) and x in ("left", "right"); l["center"] = self.middle_of(x); self.on_badge(l)
+        if k == "side": l["both"] = l.get("both", False) and x in ("left", "right"); l["center"] = self.middle_of(x); note = self.on_badge(l); note and self.hint(note)
         self.draw(); self.touched("livery-"+k if k == "design" else None); i = self.llist.currentRow()
         if k == "side": self.livery_row(i)
         self.llist.item(i).setText(self.livery_title(l)+f"\n{dict(SIDES)[l['side']]}{' and right' if l.get('both') and l['side'] == 'left' else ' and left' if l.get('both') else ''}")
@@ -1221,7 +1235,8 @@ class Window(QMainWindow):
         """the window with the LMB folder and the first setup. True = everything is ready afterwards"""
         if self.job: self.trouble("One step is still running. Wait until it is done."); return False
         w = setupwin.SetUp(self); ok = bool(w.exec()); self.setup_state(); n = len(steps.installed())
-        if ok and w.moved and n and self.question(f"This is another LMB than before. Put your {n} car{'s' if n > 1 else ''} into it now? The old LMB keeps its cars.", "Put them in", "Not now"): self.store(); self.start(lambda say: (self.job.hold(), steps.to_game(say, looks=True)), lambda _: (self.show_car(self.now()), self.hint("Your cars are in this LMB now.")), "back")
+        if ok and w.again and n: self.store(); self.start(lambda say: (self.job.hold(), steps.to_game(say)), lambda _: (self.fits.refresh(), self.hint("Your cars are in it again.")), "back"); return setupwin.ready()
+        if ok and w.moved and n and self.question(f"This is another place than before. Put your {n} car{'s' if n > 1 else ''} into it now? The old one keeps its cars.", "Put them in", "Not now"): self.store(); self.start(lambda say: (self.job.hold(), steps.to_game(say, looks=True)), lambda _: (self.show_car(self.now()), self.hint("Your cars are in this LMB now.")), "back")
         return ok and setupwin.ready()
     def ready(self):
         """before anything goes into the game"""
@@ -1229,7 +1244,7 @@ class Window(QMainWindow):
         except Exception: traceback.print_exc(); ok = True          # the build itself says what is wrong
         return ok or self.set_up()
     def setup_state(self):
-        ok = setupwin.ready(); self.lmb_button.setText("LMB folder" if ok else "Finish the setup"); self.lmb_button.setObjectName("flat" if ok else "main"); self.lmb_button.setStyle(self.lmb_button.style())
+        ok = setupwin.ready(); self.lmb_button.setText("Where I play" if ok else "Finish the setup"); self.lmb_button.setObjectName("flat" if ok else "main"); self.lmb_button.setStyle(self.lmb_button.style()); self.fits.refresh()
     def tell(self, text):
         w = QMessageBox(QMessageBox.NoIcon, APP, text, QMessageBox.Ok, self); w.exec()
     def update_look(self):
@@ -1249,7 +1264,8 @@ class Window(QMainWindow):
         self.status.setText("The launcher opens again in a moment…"); self.close()
     def first_look(self):
         """right after the start"""
-        self.setup_state(); self.set_up() if not setupwin.ready() else None
+        self.setup_state(); self.guide.look_back()
+        if not self.guide.first() and not setupwin.ready(): self.set_up()          # on a new PC the guide opens first and leads to the setup
 
     def add(self, host=None):
         """host = the GTA 6 car whose Variants list the new model goes into"""
@@ -1394,7 +1410,7 @@ class Window(QMainWindow):
         def done(car):
             self.refresh(car)
             if self.row_of(car) is None: return self.hint(f"The {name} is back in your files. It is not in the game.")
-            self.show_car(self.now()); self.open_view(); self.hint(f"The {name} is back. It is not in the game yet: press the orange button to put it there.")
+            self.show_car(self.now()); self.open_view(); self.hint(f"The {name} is back. It is not in the game yet: press the yellow button to put it there.")
         self.store(); self.start(lambda say: (say("Bringing the car back"), removecar.restore(folder))[1], done, "restore")
 
     # ---- the search (Ctrl+K) ----
@@ -1416,9 +1432,11 @@ class Window(QMainWindow):
                 if i >= P_TOOLS: out += [(t[:1].upper()+t[1:], f"On the page {m.text()}", m.text(), 1, lambda i=i: self.open_page(i)) for t in self.classes[i-P_TOOLS].WORDS]
             for t, i in SETTINGS:
                 if self.tabs.button(i).isEnabled(): out.append((t, f"On the page {BUILTIN[i][0]}", BUILTIN[i][0], 1, lambda i=i: self.open_page(i)))
+            if self.view.scene and self.mode == "car": out += [("Crash preview", "In the 3D view", "damage dents destruction hit repair", 1, self.crashbar.open), ("Lights and laser preview", "In the 3D view", "lamps night beam brake turn signal dark", 1, lambda: self.set_night(True))]
         out += [("My cars", "Page", "start home garage", 0, self.show_home), ("GTA 6 cars", "Page", "variants lists game original", 0, lambda: self.browse(True)),
                 ("Add a car file", "Command", "import load new", 3, self.add), ("Get cars from LibertyCity", "Command", "download find models browser internet website libertycity", 3, self.find_cars), ("Removed cars", "Command", "restore bring back deleted", 3, self.show_removed),
-                ("Full screen", "Command", "f11 window", 3, self.full_screen), ("LMB folder", "Command", "setup settings game", 3, self.set_up), ("Check for updates", "Command", "version new download github", 3, self.update_look)]
+                ("Full screen", "Command", "f11 window", 3, self.full_screen), ("Where I play", "Command", "setup settings game lmb tequila cnf runner folder", 3, self.set_up), ("Check for updates", "Command", "version new download github", 3, self.update_look),
+                ("Guide", "Page", "help tutorial first car steps how trouble black screen missing not there", 0, self.guide.show_page), ("Report a bug", "Command", "crash error problem issue github send", 3, lambda: reportwin.bug(self)), ("Give feedback", "Command", "idea wish suggestion github", 3, lambda: reportwin.idea(self))]
         for i in range(self.list.count()):
             x = self.list.item(i); name, _, state = x.text().partition("\n"); out.append((name, state, "car", 2, lambda d=x.data(Qt.UserRole)[0]: self.open_car(d)))
         return out
@@ -1489,11 +1507,14 @@ def keep_errors():
     except OSError: pass
 
 
+# the look: folder theme
+import theme; theme.window(sys.modules[__name__])
+
 if __name__ == "__main__":
     app = QApplication(sys.argv[:1]); app.setStyle("Fusion"); app.setFont(QFont("Segoe UI", 10))
     app.setWindowIcon(QIcon(str(HERE/"icon.ico")))
     if sys.platform == "win32": import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RealCarBodies.CarLauncher")   # its own icon in the taskbar
     if "--shot" in sys.argv: shot(sys.argv[2:]); os._exit(0)
     if not only_one(): os._exit(0)
-    keep_errors(); threading.Thread(target=updater.tidy, daemon=True).start()      # the setup program of the last update
+    keep_errors(); report.begin(); app.aboutToQuit.connect(report.closed); threading.Thread(target=updater.tidy, daemon=True).start()      # the setup program of the last update
     w = Window(); g = memory().get("window"); w.restoreGeometry(QByteArray.fromHex(g.encode())) if g else None; w.show(); QTimer.singleShot(0, w.open_last); QTimer.singleShot(300, w.first_look); sys.exit(app.exec())

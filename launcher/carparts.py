@@ -57,7 +57,7 @@ class _Car:
             for q in g["meshes"][x["mesh"]]["primitives"]:
                 if id(q) not in was or not len(was[id(q)][2]): continue
                 v = f.points(q, m).astype("f4"); F = f.acc(q["indices"]).reshape(-1, 3).astype(np.int64); node, mat, num = was[id(q)]; now = q.get("material", -1); e = mats[now].get("extras") or {}; k = (n, now)
-                if k not in own or self.g[own[k]]["ch"] != (q.get("extras") or {}).get("gta5LightChannel"): own[k] = len(self.g); r = _ROLE.search(mats[now].get("name", "")); ch = (q.get("extras") or {}).get("gta5LightChannel"); self.g.append(dict(node=node, low=(node or "").lower(), mat=mat, now=now, name=mats[now].get("name", "").lower(), kind=kinds[now], ch=ch, role=_CH.get(ch) or (r and r[1]) or "", slot=_slot(e), pivot=p))
+                if k not in own or self.g[own[k]]["ch"] != (q.get("extras") or {}).get("gta5LightChannel"): own[k] = len(self.g); r = _ROLE.search(mats[now].get("name", "")); ch = (q.get("extras") or {}).get("gta5LightChannel"); self.g.append(dict(node=node, low=(name if x.get("_canon") else node or "").lower(), mat=mat, now=now, name=mats[now].get("name", "").lower(), kind=kinds[now], ch=ch, role=_CH.get(ch) or (r and r[1]) or "", slot=_slot(e), pivot=p))
                 w = np.round((v-[-9, -9, -9])*1e4).astype(np.int64); Q.append((w[:, 0] | w[:, 1] << 18 | w[:, 2] << 36)*1); self.start[id(q)] = sum(map(len, I)); T.append(v[F]); K.append(np.full(len(F), own[k])); I.append(num); own["f", len(I)] = F+at; at += len(v)
         self.T, self.K, self.I = np.concatenate(T), np.concatenate(K), np.concatenate(I); F = np.concatenate([own["f", i+1] for i in range(len(I))]); vk = np.concatenate([np.full(len(q), k[0]) for q, k in zip(Q, K)]); key = np.concatenate(Q)
         o = np.lexsort((key, vk)); new = np.r_[True, (key[o][1:] != key[o][:-1]) | (vk[o][1:] != vk[o][:-1])]; same = np.empty(len(o), np.int64); same[o] = np.cumsum(new)-1; self.L = _joined(same[F]); self.F = F; n = self.L.max()+1; self.lo = np.full((n, 3), 9., "f4"); self.hi = -self.lo; a, b = self.T.min(1), self.T.max(1)
@@ -165,7 +165,10 @@ def find(car, doc, lids, lamps):
     c = _Car(car, doc); out = {}
     def add(id, t, sure, note="", **more):
         t = np.unique(np.asarray(t, int)) if len(t) else np.zeros(0, int)
-        if len(t): out[id] = dict(parts=c.parts(t), sure=round(float(sure), 2), note=note, **more); c.got[id] = t
+        if len(t):
+            p = c.parts(t)
+            if any(q["node"] in c.f.doubted_file for q in p): sure = min(sure, .55); note = note or "The name in the car file says otherwise. Taken by its place. Please check it."
+            out[id] = dict(parts=p, sure=round(float(sure), 2), note=note, **more); c.got[id] = t
     c.got = {}
     for work in (_copied, _windows, _lights, _wheel, _dials, _seats, _outside, _plates, _colors, bodykit.find, _mesh, bumpercut.show, bodykit.riders):
         if work is bumpercut.show and doc.get("hand"): continue      # a finished car: its bumpers are what body.vehicle says
@@ -212,6 +215,7 @@ def _windows(c, car, doc, lids, lamps, out, add):
             if door in c.got and id not in have:
                 m = left & np.isin(np.arange(len(x)), np.unique(c.L[c.got[door]]))
                 if not m.any(): a, b = c.box(c.got[door]); m = left & (c.mid[:, 2] > a[2]) & (c.mid[:, 2] < b[2])
+                if m.any() and door == f"door_{w}": i = np.flatnonzero(m)[c.A[m].argmax()]; out_ = (np.abs(x) >= max(c.mx-c.lo[i, 0], c.hi[i, 0]-c.mx)+.03) & (c.mid[:, 2] < c.lo[i, 2]+.2); m &= ~out_; left &= ~out_      # glass that stands further out than the window itself, at its front, is the mirror's: no window
                 if m.any(): add(id, c.tris(m), .8 if door in out and out[door]["sure"] > .9 else .55, "" if out[door]["sure"] > .9 else _SHAPE); left &= ~m
         if f"window_{w}" not in c.got and left.any():          # nothing is named: the first pane belongs to the front door
             big = left & (c.size[:, 2] > .4)
@@ -226,31 +230,34 @@ def _plate_lamps(c, near=None):
     known = m & ~c.of(lambda g: g["role"] == "", None); close = np.zeros(len(m), bool) if near is None else (np.abs(c.mid-near) < [.22, .08, .12]).all(1) & (c.mid[:, 1] > near[1]-.03); return known if known.any() else m & close
 
 def _daytime(c, day, lone, named, two, add):
-    """daytime lights and high beam. day = the extra lights 14 to 17 of the old game (without fog lamps), lone = glowing without a light number, named = called a daytime light. A strip that always glows inside the headlamp
-    is the daytime light; an extra light beside it, at the height of the low beam, is then the high beam. Some cars have the strip in the low beam, a second time as the turn signal"""
-    x = c.C[:, 0]-c.mx; side = lambda t, s: t[x[t]*s > 0]; low, strip, glued, how = {}, {}, {}, .55; glass = np.unique(c.L[c.got.get("glass_front", np.zeros(0, int))])
-    for w, s in (("left", -1), ("right", 1)):
-        low[w] = t = c.got.get(f"low_beam_{w}", np.zeros(0, int)); q = c.got.get(f"indicator_front_{w}", np.zeros(0, int))
-        if not len(t): continue
+    """daytime lights. day = the extra lights 14 to 17 of the old game (without fog lamps): they are the daytime lights, also the ones beside the low beam (the finished cars have it so, the build calls them daytime).
+    named = called a daytime light: such a strip comes with them. Only on a side that has neither, a lamp that always glows inside the headlamp (lone = without a light number) is taken for it.
+    Some cars have that strip in the low beam, a second time as the turn signal: the lamp then does both"""
+    x = c.C[:, 0]-c.mx; side = lambda t, s: t[x[t]*s > 0]; SIDES = (("left", -1), ("right", 1))
+    own = {w: side(np.flatnonzero(named & lone), s) for w, s in SIDES}; extra = {w: side(day, s) for w, s in SIDES}; strip, glued = {}, {}; glass = np.unique(c.L[c.got.get("glass_front", np.zeros(0, int))])
+    joint = c.of(re.compile(r"^extralight"))[c.L]
+    for w, s in SIDES:                                        # strips without a light number on the joint of an extra light, at the height of the headlamp, belong to it (M5)
+        t = c.got.get(f"low_beam_{w}", np.zeros(0, int))
+        if len(t) and len(extra[w]): own[w] = np.union1d(own[w], side(np.flatnonzero(lone & joint & (c.mid[c.L, 1] > c.box(t)[0][1]-.08)), s))
+    for w, s in SIDES:
+        t = c.got.get(f"low_beam_{w}", np.zeros(0, int)); q = c.got.get(f"indicator_front_{w}", np.zeros(0, int))
+        if not len(t) or len(extra[w]) or len(own[w]): continue
         a, b = c.box(t); G = glass[((c.lo[glass] < b+.03) & (c.hi[glass] > a-.03)).all(1) & (c.size[glass] < [.6, .3, .8]).all(1)]
         for i in (*G, *(k for k in np.unique(c.L[q]) if c.hi[k, 1] > a[1] and c.lo[k, 1] < b[1])): a, b = np.minimum(a, c.lo[i]), np.maximum(b, c.hi[i])      # the whole headlamp
         n = np.flatnonzero(np.bincount(c.L[side(np.flatnonzero(lone), s)], minlength=len(c.n))); e = np.array([.02, .02, .1]); n = n[((c.mid[n] > a-e) & (c.mid[n] < b+e) & (c.lo[n] > a-.08-e/4) & (c.hi[n] < b+.08+e/4)).all(1) & (c.A[n] > 3e-4)]; n = n[c.A[n] > .1*c.A[n].max(initial=0)]
         twin = lambda i, J: any((np.abs(c.lo[i]-c.lo[j]) < .01).all() and (np.abs(c.hi[i]-c.hi[j]) < .01).all() and .85 < c.A[i]/c.A[j] < 1.18 for j in J)
-        T = np.unique(c.L[q]); own = np.array([i for i in n if not twin(i, T)], int); strip[w] = c.tris(own if len(own) else n)      # a second layer of the turn signal only when there is nothing else
+        T = np.unique(c.L[q]); mine = np.array([i for i in n if not twin(i, T)], int); strip[w] = c.tris(mine if len(mine) else n)      # a second layer of the turn signal only when there is nothing else
         L = np.unique(c.L[t]); two_in_one = [i for i in L if twin(i, T)]; more = [i for i in L if any(.6 < c.A[i]/c.A[j] < 1.7 and np.abs(c.nx[i]-c.nx[j]).max() < .12 for j in two_in_one)]
-        if more and len(more) < len(L): glued[w] = more
-    if named.any(): strip = {w: side(np.flatnonzero(named & lone), s) for w, s in (("left", -1), ("right", 1))}; how = .8
-    if not all(len(strip.get(w, ())) for w in ("left", "right")): strip = {}
-    if not strip and len(glued) == 2:
-        for w, more in glued.items(): strip[w] = c.tris(np.array(more)); low[w] = low[w][~np.isin(c.L[low[w]], more)]; add(f"low_beam_{w}", low[w], .95)
-        how = .5
-    if not strip: return two("daytime", day, .9)
-    D = np.unique(c.L[day]); beam = np.zeros(len(D), bool)
-    for w, s in (("left", -1), ("right", 1)):
-        if len(low[w]): a, b = c.box(low[w]); beam |= ((c.mid[D, 0]-c.mx)*s > 0) & (c.mid[D, 1] > a[1]-.02) & (c.mid[D, 1] < b[1]+.02) & (np.abs(c.mid[D, 0]-c.mx) < max(abs(a[0]-c.mx), abs(b[0]-c.mx)))
-    t = day[np.isin(c.L[day], D[beam])]; two("high_beam", t, .55, "The car file calls it an extra light. It lies beside the low beam. Please check it.")
-    two("daytime", np.concatenate([strip["left"], strip["right"], day[~np.isin(c.L[day], D[beam])]]), how, "Found by its name." if how > .7 else "It always glows in the car file and lies in the headlamp. Please check it.")
+        if more and len(more) < len(L): glued[w] = c.tris(np.array(more))
+    how = .55
+    if not all(len(strip.get(w, ())) for w, _ in SIDES): strip, how = (glued, .5) if len(glued) == 2 else ({}, .5)
+    for w, s in SIDES:
+        t = np.concatenate([own[w], extra[w]])
+        if len(t): add(f"daytime_{w}", t, .8 if len(own[w]) else .9, "Found by its name." if len(own[w]) else "")
+        elif w in strip: add(f"daytime_{w}", strip[w], how, "It always glows in the car file and lies in the headlamp. Please check it.")
 
+def edits_by_hand(doc, id):
+    import edits; return edits.by_hand(doc.get("select") or {}, id)
 def _on_mirror(c, q, far):
     """lamps at the places q that sit on a door mirror: by the front side window; or high up at the widest point of the car and well behind the front wheel, for a file where another pane was taken for that window"""
     return (far > c.pane+.05) & (q[:, 1] > c.belt-.12) & (q[:, 2] > c.front-.35) & (q[:, 2] < c.front+.5) | (far > .98*c.half) & (q[:, 1] > c.wy+.5) & (q[:, 2] > c.zf+.75) & (q[:, 2] < c.zf+1.4)
@@ -309,6 +316,11 @@ def _lights(c, car, doc, lids, lamps, out, add):
             m = lone & (at > max(inner-.3, .25)) & (at < inner) & (c.mid[:, 1] > a[1]-.02) & (c.mid[:, 1] < b[1]+.02) & (np.abs(c.mid[:, 2]-(a[2]+b[2])/2) < .15) & (c.size.max(1) < .15)
             if m.any(): got[w] = c.tris(m)
         if len(got) == 2: [add(f"high_beam_{w}", t, .3, "A guess: a small lamp beside the low beam. Please check it.") for w, t in got.items()]
+    t = c.got.get("glass_front")      # glass in the engine bay is no cover of a lamp: on a joint of the engine, or behind the front wheels with no lamp under it
+    if t is not None and not doc.get("hand") and not edits_by_hand(doc, "glass_front"):
+        L = [c.got[k] for k in ("light_front", "low_beam_left", "low_beam_right", "daytime_left", "daytime_right") if k in c.got]; L = np.unique(c.L[np.concatenate(L)]) if L else np.zeros(0, int); G = np.unique(c.L[t]); engine = c.of(re.compile("engine|motor"))
+        under = np.array([((c.lo[g] < c.hi[L]+.05) & (c.hi[g] > c.lo[L]-.05)).all(1).any() for g in G], bool); kept = t[np.isin(c.L[t], G[~(engine[G] | (c.mid[G, 2] > c.zf+.1) & ~under)])]
+        if len(kept) and len(kept) < len(t): add("glass_front", kept, out["glass_front"]["sure"], out["glass_front"]["note"])
     # light over the plate: by name, else what glows at the place of that name
     on = name("plate_light") & (z > c.zr); p = c.spot.get("platelight"); thin = (c.size[:, 1] < .05)[c.L]; t = np.flatnonzero(on & (lamp | (np.array([g["kind"] == "glass" for g in c.g])[c.K])))
     if len(t) or on.any(): add("plate_light", t if len(t) else np.flatnonzero(on), .9 if len(t) else .7)
@@ -411,8 +423,9 @@ def _outside(c, car, doc, lids, lamps, out, add):
     for w, s in (("left", -1), ("right", 1)):                # door handles outside: by name, else a small long piece on the skin of the front door, near the joint of the old game
         if f"door_{w}" not in c.got: continue
         a, b = c.box(c.got[f"door_{w}"]); there = (x*s > 0) & (c.mid[:, 2] > a[2]) & (c.mid[:, 2] < b[2]+.05); m = grip & there & (np.abs(c.mid[:, 0]) > .6*c.half); sure, note = .95, ""
+        q = c.T[c.got[f"door_{w}"]].reshape(-1, 3); q = q[q[:, 1] < c.belt-.05, 0]; wide = max(abs(a[0]), abs(b[0])); skin = min(wide, float(np.abs(q).max())+.04) if len(q) else wide      # a mirror on the door makes its box wider than its skin: a handle is measured from the skin
         if not c.n[m].sum():
-            on = np.zeros(len(x), bool); on[np.unique(c.L[c.got[f"door_{w}"]])] = True; e = c.size; p = c.spot.get(f"handle_{'dp'[s > 0]}side_f"); m = on & ~glass & (e[:, 2] > .08) & (e[:, 2] < .34) & (e[:, 1] < .13) & (e[:, 0] < .13) & (e[:, 2] > 1.3*e[:, 1]) & (np.maximum(c.hi[:, 0]*s, -c.lo[:, 0]*-s) > max(abs(a[0]), abs(b[0]))-.16) & (c.mid[:, 1] < c.belt+.03) & (c.mid[:, 1] > c.belt-.34) & (c.mid[:, 2] > a[2]+.55*(b[2]-a[2]))
+            on = np.zeros(len(x), bool); on[np.unique(c.L[c.got[f"door_{w}"]])] = True; e = c.size; p = c.spot.get(f"handle_{'dp'[s > 0]}side_f"); m = on & ~glass & (e[:, 2] > .08) & (e[:, 2] < .34) & (e[:, 1] < .13) & (e[:, 0] < .13) & (e[:, 2] > 1.3*e[:, 1]) & (np.maximum(c.hi[:, 0]*s, -c.lo[:, 0]*-s) > skin-.16) & (c.mid[:, 1] < c.belt+.03) & (c.mid[:, 1] > c.belt-.34) & (c.mid[:, 2] > a[2]+.55*(b[2]-a[2]))
             if p is not None and (m & (np.abs(c.mid-p) < [.12, .12, .2]).all(1)).any(): m &= (np.abs(c.mid-p) < [.12, .12, .2]).all(1); sure, note = .8, ""
             else: sure, note = .5, _SHAPE
             if not m.any():
@@ -544,6 +557,14 @@ def _shown(c, s, deep=1.1, step=.007):
     far = c.hi[:, 2].max() if s > 0 else -c.lo[:, 2].min(); t = np.flatnonzero((c.C[:, 2]*s > far-deep) & (c.C[:, 1] < c.belt+.1) & (np.abs(c.N[:, 2]) > .02) & ~c.of(lambda g: g["kind"] == "glass", None)[c.L]); n = np.clip(np.ceil(c.area[t]*np.abs(c.N[t, 2])/step**2*3), 1, 30000).astype(int); i = np.repeat(t, n)
     r = np.random.default_rng(1).random((len(i), 2)); f = r.sum(1) > 1; r[f] = 1-r[f]; T = c.T[i]; P = T[:, 0]+(T[:, 1]-T[:, 0])*r[:, :1]+(T[:, 2]-T[:, 0])*r[:, 1:]; k = np.floor(P[:, 0]/step).astype(np.int64)*100000+np.floor(P[:, 1]/step).astype(np.int64); o = np.lexsort((P[:, 2]*s, k)); top = o[np.r_[k[o][1:] != k[o][:-1], True]]
     return np.bincount(c.L[i[top]], minlength=len(c.n))*step**2
+def _in_lamp(c, t):
+    """which of the triangles t lie behind the glass of a front lamp, seen from in front"""
+    G = c.T[c.got.get("glass_front", np.zeros(0, int))]
+    if not len(G): return np.zeros(len(t), bool)
+    k = np.ceil(np.linalg.norm(np.cross(G[:, 1]-G[:, 0], G[:, 2]-G[:, 0]), axis=1)/2/1e-4).astype(int).clip(1, 4000); i = np.repeat(np.arange(len(G)), k); w = np.random.default_rng(1).dirichlet((1, 1, 1), len(i)); P = np.concatenate([(G[i]*w[:, :, None]).sum(1), G.reshape(-1, 3)]); P = P[P[:, 2] < c.zf+.6]
+    cell = lambda Q: (np.floor(Q[:, 0]/.02).astype(int)+512)*1024+np.floor(Q[:, 1]/.02).astype(int)+512
+    front = np.full(1 << 20, np.inf); np.minimum.at(front, cell(P), P[:, 2]); front = np.min([np.roll(front, a) for a in (-1025, -1024, -1023, -1, 0, 1, 1023, 1024, 1025)], axis=0); z = c.C[t, 2]; gz = front[cell(c.C[t])]; return (z > gz+.01) & (z < gz+.6)
+
 def _grille(c, car, doc, lids, lamps, out, add):
     """what fills the openings of the nose and is seen from there: by its name; else flat sheets, nets and rows of bars between the lamps"""
     x = c.mid[:, 0]-c.mx; clear = c.of(lambda g: g["kind"] in ("glass", "lamp"), None); mine = c.of(lambda g: g["mine"], None); end = c.mid[:, 2] < c.zf-.3; seen = _shown(c, -1); joint = c.of(_N["grille"]) & end & ~clear; name = c.of(lambda g: bool(_N["grille"].search(_word(g["name"]))), None) & end & ~clear & (c.mid[:, 1] < c.belt+.05); m = (joint | name) & ~mine
@@ -556,7 +577,7 @@ def _grille(c, car, doc, lids, lamps, out, add):
         for q, least in ((sheet, 1), (net, 1), (bar, 6), (part, 4), (cell, 60)):
             i = np.flatnonzero(q & (c.k == k))
             if seen[i].sum() > .03 and len(i) >= least: take.append(i)
-    if take: add("color_grille", c.tris(np.concatenate(take)), .5, _SHAPE)
+    if take: t = c.tris(np.concatenate(take)); add("color_grille", t[~_in_lamp(c, t)], .5, _SHAPE)      # one black material often also lines the headlamps
 
 # ---------- a mesh that is only a picture: paint shows no pictures and no holes, so a color area of it is a smooth plate ----------
 PICTURE = "The mesh of this car is a picture, so it can't be colored."
@@ -667,7 +688,24 @@ def _mesh(c, car, doc, lids, lamps, out, add):
             w = min(c.hi[i, 0], c.hi[j, 0])-max(c.lo[i, 0], c.lo[j, 0]); h = min(c.hi[i, 1], c.hi[j, 1])-max(c.lo[i, 1], c.lo[j, 1])
             if w > 0 and h > 0 and w*h > part*max(c.size[j, 0]*c.size[j, 1], 1e-6): return True
         return False
-    fine = mesh & (c.n >= 400) & ~pic; back = np.zeros(len(x), bool)
+    moved = np.zeros(len(x), bool); back_ = np.zeros(len(x), bool)
+    if high is not None:                                     # two tall kidneys are one opening: their lower slats are grille too, not bumper mesh
+        thin = (c.size[:, 1] < .08) & (c.size[:, 0] < .4)      # a slat of one kidney, no bar across the car
+        for _ in range(20):
+            more = np.zeros(len(x), bool)
+            for k in np.unique(c.k[grille]):
+                i = np.flatnonzero(grille & (c.k == k)); more |= mesh & thin & (c.k == k) & (np.abs(x) <= .45) & (c.mid[:, 1] < c.mid[i, 1].max()) & (c.hi[:, 1] > c.lo[i, 1].min()-.045) & (np.abs(c.mid[:, 2]-np.median(c.mid[i, 2])) < .12)
+            if not more.any(): break
+            grille |= more; moved |= more; mesh &= ~more
+    radiator = c.of(lambda g: bool(re.search("radiator|intercooler", g["name"]+" "+g["low"])) and not re.search("gril", g["name"]+" "+g["low"]), None); mesh &= ~radiator      # stands behind the opening
+    dense = c.n/c.A; net_ = np.flatnonzero(mesh & (c.n >= 2000) & (dense > 1e5) & (c.nx[:, 2] > .2))      # a net that is modelled hole by hole
+    if len(net_):                                            # the duct behind such a net: painted, it would fill its holes
+        for j in np.flatnonzero(mesh & ~pic & (dense < .2*np.median(dense[net_]))):
+            i = net_[c.mid[net_, 2] < c.mid[j, 2]-.01]
+            if not len(i): continue
+            w = np.minimum(c.hi[i, 0], c.hi[j, 0])-np.maximum(c.lo[i, 0], c.lo[j, 0]); h = np.minimum(c.hi[i, 1], c.hi[j, 1])-np.maximum(c.lo[i, 1], c.lo[j, 1])
+            if (np.maximum(w, 0)*np.maximum(h, 0)).sum() > .6*max(c.size[j, 0]*c.size[j, 1], 1e-6): mesh[j] = False; back_[j] = True
+    fine = mesh & (c.n >= 400) & ~pic; back = back_.copy()
     for j in np.flatnonzero(mesh & (c.n < 200) & ~pic):
         if covered(j, fine, .6): mesh[j] = False; back[j] = True      # the backing of a modelled net: painted, it would fill the holes of the net
     drawn = mesh & pic
@@ -683,9 +721,11 @@ def _mesh(c, car, doc, lids, lamps, out, add):
     t = c.tris(mesh); sure = bool((named & mesh).any()); add("color_mesh", t, .85 if sure else .5, "" if sure else _SHAPE)
     rest = have[~np.isin(have, c.tris(mesh | back))]
     if len(rest):
-        if len(rest) < len(have): x_ = out["color_grille"]; add("color_grille", rest, x_["sure"], x_["note"])
+        rest = np.union1d(rest, c.tris(moved))
+        if len(rest) < len(have) or moved.any(): x_ = out["color_grille"]; add("color_grille", rest[~_in_lamp(c, rest)] if x_["sure"] <= .5 else rest, x_["sure"], x_["note"])
     else:
         out.pop("color_grille", None); c.got.pop("color_grille", None); rest = c.tris(grille)
+        rest = rest[~_in_lamp(c, rest)]
         if len(rest) and seen[grille].sum() > .015: add("color_grille", rest, .5, _SHAPE)
 
 def _colors(c, car, doc, lids, lamps, out, add):

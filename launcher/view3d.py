@@ -61,6 +61,7 @@ from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLFramebufferObjectF
 from PySide6.QtOpenGLWidgets import QOpenGLWidget  # noqa: E402
 
 # The page "Drive" hangs on the view through this mixin (viewplay.py, helper "play"). Without the file the view works as before.
+from viewextra import GONE_DARK, VEIL, ViewExtra  # noqa: E402
 try:
     from viewplay import ViewPlay  # noqa: E402
 except Exception as _e:                                 # missing or broken: no drive page, the view stays
@@ -229,6 +230,8 @@ class Scene:
             glass = x.get("alphaMode") == "BLEND" or "KHR_materials_transmission" in x.get("extensions", {})
             m.layer = GLASS if glass else SOLID
             _guess_look(m, m.name)
+            if "script_rt" in m.name.lower() and m.tex is None:             # a screen that the old game draws on while one drives: dark without it
+                m.color, m.glow, m.rough = np.full(3, .012), 0., .3
             if glass:
                 m.rough, m.metal, m.coat = .05, 0., 0.
                 if m.alpha >= .99 and m.tex is None:
@@ -728,15 +731,17 @@ class Scene:
 
 _VS = """#version 330 core
 layout(location=0) in vec3 a_p; layout(location=1) in vec2 a_t; layout(location=2) in vec3 a_n; layout(location=3) in uint a_i;
+layout(location=4) in vec3 a_o; layout(location=5) in vec3 a_m; uniform float u_dent;       // a dented car: how far each point went, how its normal turned (viewextra.py)
 uniform mat4 u_vp, u_model, u_lid[16]; uniform mat3 u_nm; uniform sampler2D u_state; uniform int u_show, u_need, u_base, u_see;
 out vec3 P, P0; centroid out vec3 N, N0; out vec2 T; flat out int I; flat out int S;
 void main(){                                                               // a_i: bits 0-15 row, 16-20 livery panels, 24-27 lid
   I = int(a_i & 0xFFFFu)+u_base; S = int(a_i >> 16);
   vec4 s = texelFetch(u_state, ivec2(2,I), 0);
   int lid = int(a_i >> 24);
-  vec4 w = u_model*vec4(a_p,1); vec3 n = a_n;
+  vec4 w = u_model*vec4(a_p,1); vec3 n = a_n, q = a_p+a_o*u_dent;
   P0 = w.xyz; N0 = u_nm*n;                                                 // where it is on the closed car: liveries are put on there
-  if(lid>0){ w = u_model*(u_lid[lid]*vec4(a_p,1)); n = mat3(u_lid[lid])*n; }
+  n += a_m*u_dent; w = u_model*vec4(q,1);
+  if(lid>0){ w = u_model*(u_lid[lid]*vec4(q,1)); n = mat3(u_lid[lid])*n; }
   P = w.xyz; N = u_nm*n; T = a_t;
   gl_Position = u_vp*w;
   if(((1<<int(s.x))&u_show)==0 || s.y < float(u_need)) gl_Position = vec4(3,3,3,1);
@@ -774,7 +779,7 @@ in vec3 P, P0; centroid in vec3 N, N0; in vec2 T; flat in int I; flat in int S;
 out vec4 O;
 uniform sampler2D u_state, u_tex, u_normal, u_marks; uniform sampler2DShadow u_sun; uniform sampler2DArray u_sides, u_pics;
 uniform mat4 u_vp, u_sunM, u_sideM[5]; uniform vec3 u_eye, u_toEye, u_sunD, u_accent; uniform vec4 u_light;
-uniform int u_pass, u_count, u_hasNormal, u_mark, u_first; uniform float u_flip, u_ortho, u_fade, u_night, u_fill;
+uniform int u_pass, u_count, u_hasNormal, u_mark, u_first; uniform float u_flip, u_ortho, u_fade, u_night, u_fill, u_glow;
 uniform vec4 L_a[32], L_b[32], L_n[32], L_p[32], L_c[32];
 const float FACING = """ + f"{FACING:.4f}, OUTER = {OUTER:.4f};" + _ENV + """
 float sun(vec3 p, vec3 n){                                                 // share of the ceiling light that arrives, soft edge
@@ -810,7 +815,8 @@ void main(){
     float k = max(dot(tg,tg),dot(bt,bt));
     if(k>1e-20){ k = inversesqrt(k); n = normalize(tg*k*m.x-bt*k*m.y+G*max(m.z,.2)); }
   }
-  float metal = s1.x, rough = s1.y, coat = s1.z, cover = 0.;
+  float metal = s1.x, rough = s1.y, coat = s1.z, cover = 0., room = smoothstep(.55,.7,u_fill);   // room: sitting in the car, with a lamp of one's own
+  base = mix(base, pow(base, vec3(.78)), room);
   int cls = int(s2.z);
   vec3 F0n = normalize(N0);                                                // liveries: the surface's own direction
   if(dot(N,G)<0.) F0n = -F0n;
@@ -835,7 +841,7 @@ void main(){
   if(u_pass==3) alpha = mix(alpha,1.,cover);
   float nv = clamp(dot(n,V),.02,1.), f = pow(1.-nv,5.);
   float sh = sun(P,G), ao = mix(.30,1.,sh);
-  float below = smoothstep(u_light.w-.05,u_light.w+.75,P.y); ao *= mix(.55,1.,below);
+  float below = smoothstep(u_light.w-.05,u_light.w+.75,P.y); ao *= mix(.55,1.,below); ao = mix(ao, .95, .75*room);
   vec3 R = reflect(-V,n); float ro = mix(ao, 1., .35);
   vec3 F0 = mix(vec3(.04),base,metal), F = F0+(max(vec3(1.-rough),F0)-F0)*f;
   float nl = max(dot(n,u_sunD),0.);
@@ -849,13 +855,14 @@ void main(){
     c = base*(1.-metal)*(soft(n)*ao+u_light.rgb*nl*sh)+spec+base*metal*soft(n)*ao*.55;
     float Fc = (.045+.955*pow(1.-clamp(dot(G,V),.02,1.),5.))*coat;
     c = c*(1.-Fc)+env(reflect(-V,G),.02)*Fc*ro;
-    c += base*s1.w*.22+base*u_fill*(.35+.35*facing);
+    c += base*s1.w*.22+base*u_fill*(.35+.35*facing)+vec3(.012)*room*facing;
     c *= alpha;
   }
   vec4 lamp = vec4(0);
-  if((u_mark==1 || u_night>0.) && u_first>=0){ int k = u_first+gl_PrimitiveID; lamp = texelFetch(u_marks, ivec2(k&4095,k>>12), 0); }
-  if(u_night>0.){ c *= mix(vec3(1.),vec3(.055,.065,.095),u_night);
-    if(lamp.a>.2 && lamp.a<.5){ vec3 g = lamp.rgb*lamp.rgb; c += (g*2.6+vec3(.9)*max(g.r,max(g.g,g.b))*pow(facing,3.))*u_night; alpha = max(alpha,.9); } }
+  if((u_mark==1 || u_night>0. || u_glow>0.) && u_first>=0){ int k = u_first+gl_PrimitiveID; lamp = texelFetch(u_marks, ivec2(k&4095,k>>12), 0); }
+  if(u_night>0.) c *= mix(vec3(1.),vec3(.055,.065,.095),u_night);
+  { float shine = max(u_night,u_glow);
+    if(shine>0. && lamp.a>.2 && lamp.a<.5){ vec3 g = lamp.rgb*lamp.rgb; c += (g*2.6+vec3(.9)*max(g.r,max(g.g,g.b))*pow(facing,3.))*shine; alpha = max(alpha,.9); } }
   if(s2.y>.5){ float e = pow(1.-facing,2.); vec3 h = u_accent; float k = (s2.y>1.5?.34:.16)+.35*e; if(u_pass==3) alpha = max(alpha,k);
     O = vec4(mix(tone(c), h*max(alpha,.0), k), alpha); }
   else O = vec4(tone(c)+grain(gl_FragCoord.xy)*alpha, alpha);
@@ -878,7 +885,7 @@ _FS_BACK = """#version 330 core
 in vec2 T; out vec4 O; uniform vec2 u_size; uniform float u_night;
 float grain(vec2 p){ return (fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; }
 void main(){ vec2 q = (T-vec2(.5,.55))*vec2(u_size.x/max(u_size.y,1.),1.);
-  vec3 c = mix(vec3(.185,.195,.215), vec3(.075,.078,.088), smoothstep(0.,1.05,length(q)))*(1.-.78*u_night); O = vec4(c+grain(gl_FragCoord.xy)*1.5,1); }"""
+  vec3 c = mix(vec3(.43,.43,.425), vec3(.16,.16,.158), smoothstep(0.,1.05,length(q)))*(1.-.9*u_night); O = vec4(c+grain(gl_FragCoord.xy)*1.5,1); }"""
 _FS_OUTLINE = """#version 330 core
 in vec2 T; out vec4 O; uniform sampler2D u_mask; uniform vec2 u_px; uniform vec3 u_accent;
 void main(){ float m = texture(u_mask,T).r, e = 0., w = 0.;
@@ -900,7 +907,7 @@ void main(){ vec2 d = P.xz-u_place.xz; vec2 q = d/u_half*.5+.5; float a = 0., b 
   float fade = 1.-smoothstep(1.2,2.4,r);
   // light pool added, shadow taken away
   vec3 light = vec3(.95,.97,1.)*glow*(1.-dark)*(1.-.9*u_night);
-  if(u_night>0.){ float z = u_ends.x-P.z, w = .30+.20*max(z,0.);           // beams of the front lamps, red behind the car
+  if(u_night>0. && u_ends.w>=0.){ float z = u_ends.x-P.z, w = .30+.20*max(z,0.);           // beams of the front lamps, red behind the car
     for(int i=0;i<2;i++){ float x = (P.x-(i==0?-1.:1.)*u_ends.z)/w; light += u_beam.rgb*(i==0?u_ends.w:u_beam.w)*exp(-x*x)*exp(-max(z,0.)*.42)*smoothstep(0.,.9,z)*.5*u_night; }
     float b = P.z-u_ends.y, x = P.x/1.1; light += vec3(.5,.01,.01)*exp(-x*x)*exp(-max(b,0.)*1.5)*smoothstep(-.1,.4,b)*.35*u_night; }
   O = vec4(light, dark*.92*fade); }"""
@@ -1100,6 +1107,21 @@ class _Mesh:
             self.tri = tri
         g.glBindVertexArray(0)
 
+    def set_dents(self, way=None, turn=None):
+        """How far each point of a dented car went and how its normal changed; None = a whole car (without these lists the shader reads zeros)."""
+        g.glBindVertexArray(self.vao)
+        for k, a in ((4, way), (5, turn)):
+            if a is None:
+                g.glDisableVertexAttribArray(k)
+                continue
+            if len(self.bufs) < 5:
+                self.bufs += [int(b) for b in g.glGenBuffers(2)]
+            g.glBindBuffer(g.GL_ARRAY_BUFFER, self.bufs[k-1])
+            g.glBufferData(g.GL_ARRAY_BUFFER, a.nbytes, a, g.GL_STATIC_DRAW)
+            g.glEnableVertexAttribArray(k)
+            g.glVertexAttribPointer(k, 3, g.GL_FLOAT, False, 12, ctypes.c_void_p(0))
+        g.glBindVertexArray(0)
+
     def draw(self, a=0, b=None):
         b = self.count if b is None else b
         if b > a:
@@ -1107,7 +1129,7 @@ class _Mesh:
 
     def free(self):
         g.glDeleteVertexArrays(1, [self.vao])
-        g.glDeleteBuffers(3, self.bufs)
+        g.glDeleteBuffers(len(self.bufs), self.bufs)
 
 
 def _texture(target=g.GL_TEXTURE_2D, fmin=g.GL_LINEAR, fmag=g.GL_LINEAR, wrap=g.GL_CLAMP_TO_EDGE):
@@ -1207,6 +1229,7 @@ class _Renderer:
         self.extra = None                       # picked out triangles: own index list
         self.tint, self.eng = _Tint(), None     # eng: mesh, textures, scene, state, tint of the added engine
         self.lids = None                        # places of the opened lids now
+        self.dent = 0.                          # how far a dented car is bent just now
         self.ids, self.ids_size = None, None    # picture of triangle numbers, as big as the view
 
     @staticmethod
@@ -1287,7 +1310,7 @@ class _Renderer:
             return
         m, n = f["engine"]
         with self._as_engine():
-            p.use(u_model=m, u_nm=n, u_base=WHEEL_ROWS, u_need=0, u_flip=1., u_show=2, **{"u_see": 0, "u_fade": 1., "u_mark": 0, **more})
+            p.use(u_model=m, u_nm=n, u_base=WHEEL_ROWS, u_need=0, u_flip=1., u_show=2, **{"u_see": 0, "u_fade": 1., "u_mark": 0, "u_dent": 0., **more})
             g.glBindVertexArray(self.mesh.vao)
             if p is self.main:
                 for k in layers:
@@ -1417,7 +1440,7 @@ class _Renderer:
         g.glBindTexture(g.GL_TEXTURE_2D, self.state)
 
     def _body(self, p, **more):
-        p.use(u_model=np.eye(4), u_nm=np.eye(3), u_base=WHEEL_ROWS, u_need=0, u_flip=1., **{"u_see": 0, "u_fade": 1., **more})
+        p.use(u_model=np.eye(4), u_nm=np.eye(3), u_base=WHEEL_ROWS, u_need=0, u_flip=1., **{"u_see": 0, "u_fade": 1., "u_dent": self.dent, **more})
         if self.lids is not None:
             p.set("u_lid", self.lids)
 
@@ -1425,6 +1448,7 @@ class _Renderer:
         """wheels: list of (matrix, normal matrix, mirrored, None or (corner, matrix, normal matrix, open share) of the model's own rim)"""
         p.set("u_need", 0)
         p.set("u_show", 2)
+        p.set("u_dent", 0.)                     # only the body bends; the other lists have no dents, and what the shader reads then is not always zero
         for m, n, mirror, rim in wheels:
             mesh = self.wheel
             if rim and rim[0] in self.rims:
@@ -1658,7 +1682,7 @@ class _Renderer:
             g.glBindTexture(g.GL_TEXTURE_2D_ARRAY, tex)
         see, clip, mark = 1 if f["see"] else 0, int(f["clip"]), int(f["marks"])
         self._body(p, u_see=see, u_mark=mark, u_vp=f["vp"], u_show=f["show"], u_eye=f["eye"], u_toEye=f["toEye"], u_ortho=f["ortho"], u_sunM=f["sunM"],
-                   u_sunD=f["sunD"], u_light=(.95, .93, .90, f["ground"]), u_accent=f["accent"], u_pass=SOLID, u_count=0, u_night=night, u_fill=f["fill"])
+                   u_sunD=f["sunD"], u_light=(.95, .93, .90, f["ground"]), u_accent=f["accent"], u_pass=SOLID, u_count=0, u_night=night, u_fill=f["fill"], u_glow=f.get("glow", 0.))
         s = f["slots"]
         if s and self.pics and self.sides:
             for k in "abnpc":
@@ -1891,7 +1915,7 @@ class _LoadJob(QRunnable):
 
 # ---------------------------------------------------------------- the widget
 
-class CarView(ViewPlay, QOpenGLWidget):
+class CarView(ViewPlay, ViewExtra, QOpenGLWidget):
     # hooks for viewplay.ViewPlay, used only while playing is True:
     #   play_frame(f)          end of _frame(): may change f["vp","eye","toEye","ortho","wheels","night","fill","above","ground"]; f["before"] / f["after"] =
     #                          function(renderer, f) drawn before the car (after the background) / after it, depth test on
@@ -1975,6 +1999,7 @@ class CarView(ViewPlay, QOpenGLWidget):
         self._seen = None                                                   # which triangles are visible now, for brush and box
         self._tries, self._lamps, self._keep_roles, self._mark_col, self._over_rows, self._alone = {}, [], {}, None, [], None
         self._dirty = {"state", "shadow", "sides", "pid", "extra"}
+        self.reset_extra()
 
     # -- car -------------------------------------------------------------
     def load(self, path_glb, wheels=None):
@@ -2132,7 +2157,7 @@ class CarView(ViewPlay, QOpenGLWidget):
         """[(node, material, triangles or None, role)]: what lies over the roles of whole pieces, a later one wins."""
         out = [(n, m, tri, role) for (n, m, _), (tri, role) in self._tri_roles.items()]
         out += [(n, m, None if t is None else np.asarray(t, int), "try:"+k) for k, (_, parts, _) in self._tries.items() for n, m, t in parts if (n, m) in self.scene.index]
-        return out+[(n, m, None if t is None else np.asarray(t, int), "alone:"+self.role_of(n, m)) for n, m, t in self._alone or () if (n, m) in self.scene.index]
+        return out+[(n, m, None if t is None else np.asarray(t, int), "alone:"+self.role_of(n, m)) for n, m, t in self._alone or () if (n, m) in self.scene.index]+self._veil_overs()
 
     # -- night -----------------------------------------------------------
     def set_night(self, on):
@@ -2195,6 +2220,10 @@ class CarView(ViewPlay, QOpenGLWidget):
             color, alpha, metal, rough, coat, glow, tex, bump = np.full(3, .012), max(alpha, .85), 0, .4, .35, 0, False, 0
         elif role == "hidden":
             mode = 0
+        elif role == GONE_DARK:
+            color, alpha, metal, rough, coat, glow, tex, bump = np.full(3, .012), max(alpha, .85), 0, .5, .2, 0, False, 0
+        elif role == VEIL:
+            return [*color, alpha, metal, rough, coat, glow, 4, 0, cls, float(tex), bump, 0, 0, 0]      # a kind that no pass draws
         if p.wheel:
             mode = 3
         body = role == "paint" or role.startswith("area:") or role == "normal" and "carpaint" in m.name.lower()   # what see_through() thins out
@@ -2216,8 +2245,8 @@ class CarView(ViewPlay, QOpenGLWidget):
             rows[WHEEL_ROWS+i] = self._role_row(p, "hidden" if self._alone is not None and not self._before else role(p))
         for i, (node, mat, _, over) in enumerate(overs):
             p = s.piece(node, mat)
-            own = over[6:] if over.startswith("alone:") else "hidden" if self._alone is not None else over
-            rows[WHEEL_ROWS+len(s.pieces)+i] = self._role_row(p, role(p) if self._before else own)
+            own = over if over in (VEIL, GONE_DARK) else over[6:] if over.startswith("alone:") else "hidden" if self._alone is not None else over
+            rows[WHEEL_ROWS+len(s.pieces)+i] = self._role_row(p, role(p) if self._before and own not in (VEIL, GONE_DARK) else own)
         self._state, self._over_rows = rows, [(n, m) for n, m, _, _ in overs]
         self._marks()
 
@@ -2371,7 +2400,7 @@ class CarView(ViewPlay, QOpenGLWidget):
         """Row of each point (role islands, lids). A point that triangles of two kinds share is doubled, so that nothing stretches."""
         s = self.scene
         self._pid, self._gtri, self._more, self._tri_lid = s.pid.copy(), s.tri, np.zeros(0, np.int64), None
-        if not self._tri_roles and not self._lids and not self._tries and self._alone is None:
+        if not self._tri_roles and not self._lids and not self._tries and self._alone is None and self._veil is None and self._crash is None:
             return
         kind = s.pid[s.tri[:, 0]]
         gone = np.array([self.role_of(*p.key) == "hidden" for p in s.pieces]+[role == "hidden" for _, _, _, role in self._overs()])
@@ -2605,7 +2634,7 @@ class CarView(ViewPlay, QOpenGLWidget):
         ok = self._rows_mask(lambda p: not p.wheel and self.role_of(*p.key) != "hidden")
         if self._alone is not None:
             ok &= self._as_mask(self.scene.numbers(self._alone))
-        return ok
+        return ok if self._veil is None else ok & ~self._veil
 
     def select_none(self):
         self.set_selection([])
@@ -2677,7 +2706,7 @@ class CarView(ViewPlay, QOpenGLWidget):
         """A click of the tool "select" on the car (hit of pick()) or beside it (None)."""
         if hit is None:
             if how == "replace":
-                self.select_none()
+                self._by_hand([], "replace")
             return
         p = self.scene.piece(hit["node"], hit["material"])
         t = p.start+hit["triangle"]
@@ -2687,7 +2716,7 @@ class CarView(ViewPlay, QOpenGLWidget):
             what = (self._material_of() == hit["material"]) & self._selectable()
         else:
             what = self._as_mask([t])
-        self.set_selection(what, how)
+        self._by_hand(what, how)
 
     def _in_lasso(self, points):
         """Triangles with their middle inside the drawn line (widget places)."""
@@ -2738,7 +2767,7 @@ class CarView(ViewPlay, QOpenGLWidget):
             if t is not None:                                               # a stroke that starts beside the car turns it
                 how = "add" if how == "replace" else how
                 self._drag |= {"area": "brush", "how": how}
-                self.set_selection(t, how)
+                self._by_hand(t, how)
         else:
             self._drag |= {"how": how, "choose": True}
 
@@ -2749,7 +2778,7 @@ class CarView(ViewPlay, QOpenGLWidget):
         if d["area"] == "brush":
             t = self._under_brush((a.x(), a.y()), (p.x(), p.y()))
             if t is not None and len(t):
-                self.set_selection(t, d["how"])
+                self._by_hand(t, d["how"])
         elif d["area"] == "lasso":
             last = d["line"][-1]
             if abs(p.x()-last[0])+abs(p.y()-last[1]) > 3:
@@ -2760,13 +2789,13 @@ class CarView(ViewPlay, QOpenGLWidget):
         if d["area"] in ("box", "lasso"):
             if d["moved"] and (d["area"] == "box" or len(d["line"]) > 2):
                 t = self._in_box((d["at"].x(), d["at"].y()), (p.x(), p.y())) if d["area"] == "box" else self._in_lasso(d["line"])
-                self.set_selection(t, d["how"])
+                self._by_hand(t, d["how"])
             else:                                                           # only a click: the triangle there
                 hit = self.pick(p.x(), p.y())
                 if hit:
-                    self.set_selection(self._as_mask([self.scene.piece(hit["node"], hit["material"]).start+hit["triangle"]]), d["how"])
+                    self._by_hand(self._as_mask([self.scene.piece(hit["node"], hit["material"]).start+hit["triangle"]]), d["how"])
                 elif d["how"] == "replace":
-                    self.select_none()
+                    self._by_hand([], "replace")
         self.update()
 
     # -- drawn over the car ----------------------------------------------
@@ -3657,6 +3686,8 @@ class CarView(ViewPlay, QOpenGLWidget):
             f["wheels"] = self._steered(f["wheels"])
         if self.playing:
             self.play_frame(f)
+        elif self._lamp_draw:
+            f["after"], f["glow"], f["ends"] = self._lamp_draw, .8, (*f["ends"][:3], -1.)
         return f
 
     def _sync(self, f=None, live=False):
@@ -3679,6 +3710,8 @@ class CarView(ViewPlay, QOpenGLWidget):
             self._layout()
             r.mesh.set_layout(s.vertices(self._more), self._gtri)
             r.mesh.set_pid(self._rows())
+            self._send_dents(r.mesh)
+        r.dent = self._dent if self._crash is not None else 0.
         if "extra" in d or "pid" in d:
             r.set_extra(None if self._extra_tri is None else self._gtri[self._extra_tri])
         r.lids = self._lid_places()
@@ -3798,6 +3831,12 @@ class CarView(ViewPlay, QOpenGLWidget):
                 cam = self._framed(self._fit_view, self._flat_side is not None, shape)
             f = self._frame(w, h, 1., overlay, cam)
             marks = self._selected, self._hovered, self._extra_tri
+            veil = None if overlay else self._veil
+            dents, self._crash = self._crash, self._crash if overlay else None
+            if veil is not None:                                            # a picture of the car is never one with parts hidden, or after a crash
+                self.set_veiled(None)
+            if dents is not self._crash:
+                self._touch("state", "pid", "shadow", "sides")
             if not overlay:
                 self._selected, self._hovered, self._extra_tri = [], None, None
                 self._dirty |= {"marks", "extra"} | ({"shadow"} if self._see else set())
@@ -3806,6 +3845,11 @@ class CarView(ViewPlay, QOpenGLWidget):
             if not overlay:
                 self._selected, self._hovered, self._extra_tri = marks
                 self._dirty |= {"marks", "extra"} | ({"shadow"} if self._see else set())
+            if veil is not None:
+                self.set_veiled(veil)
+            if dents is not self._crash:
+                self._crash = dents
+                self._touch("state", "pid", "shadow", "sides")
             image = box.toImage().convertToFormat(QImage.Format.Format_RGB888)
             box.release()
             del box

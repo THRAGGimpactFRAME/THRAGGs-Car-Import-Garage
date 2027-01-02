@@ -56,7 +56,7 @@ def wanted(o):
         for d in ("compiler", "studio", "research", "vehicle_runtime"): want |= tree(f"{v}/{d}", lambda r: not re.search(r"/research/.*\.(cpp|js|md)$|/CMakeLists", r))
         want |= {r for r in tree(f"{v}/tools") if r.count("/") == 3 and r.endswith(".py")} | {f"{v}/tools/vehicle-texture-dictionary.exe"} | {f"{v}/{n}" for n in ("LICENSE", "AUTHORS.md", "CREDITS.md", "THIRD_PARTY_NOTICES.md", "compatibility.json")}
     more = reached(sorted({r for r in want if r.endswith(".py") and r.startswith("launcher/")} | {f"tools/scripts/{n}.py" for n in ("carhost", "forge", "tolmb", "gamelivery", "newcar", "places")} | {f"tools/scratch-rims/build/{n}" for n in ("forge.py", "usecopy.py", "addrims.py", "rimfit.py", "rimhub.py")}))
-    want |= {r for r in more if re.match(r"tools/(scripts|scratch-rims/build)/", r)} | {"tools/logs/paint-items.txt", "build/main091/larp_runtime.dll", "build/plugin-final/Release/modded_bodies.asi"} | {f"tools/scratch-rims/{f.name}" for f in (ROOT/"tools/scratch-rims").glob("rimsizes*.txt")}
+    want |= {r for r in more if re.match(r"tools/(scripts|scratch-rims/build)/", r)} | {"tools/logs/paint-items.txt", "build/main091/larp_runtime.dll", "build/plugin-final/Release/modded_bodies.asi", "build/cnf-host/Release/car_host.dll"} | {f"tools/scratch-rims/{f.name}" for f in (ROOT/"tools/scratch-rims").glob("rimsizes*.txt")}
     want -= {"tools/scripts/roundel_letters.json"}      # letter shapes of a car maker's logo: not ours to pass on; only the author's own cars ask for them
     want -= {"tools/scripts/gamelivery.npz"}            # measured on a car of the game: every PC makes its own from its own game
     files = {r: project(r) for r in sorted(want)}; gone = [r for r, f in files.items() if not f]
@@ -194,6 +194,8 @@ GPL-3.0: you may get, change and pass on the source.
 - The launcher (folder launcher) and its scripts (folder tools) work together with Vehicle Forge and are here as source.
 - build/main091/larp_runtime.dll: LarpMoreBetter 0.9.1 with our changes. Its source is the
   version 0.9.1 at https://github.com/larp-more-better/larp-more-better with patches/lmb-0.9.1.patch of our source page.
+- build/cnf-host/Release/car_host.dll: our start-up part for Tequila and CNF. Its source is in the
+  project on GitHub (src/cnf-host).
 - build/plugin-final/Release/modded_bodies.asi: our plugin for LarpMoreBetter. Its source is in the
   folder "plugin" of our source page. A few tables of colors in it are short stand-ins there.
 

@@ -11,6 +11,9 @@ void fill_views() {
     views[kPgRearEdge] = views[kPgRearAlt1] = views[kPgRearAlt2] = tail;
     const int like[][2] = {{kPgLvMainMat, kPgLvMain}, {kPgLvEdgeMat, kPgLvEdge}, {kPgLvAltMat, kPgLvAlt1}, {kPgFrontMat, kPgMain}, {kPgFrontEdgeMat, kPgEdge}, {kPgRearMat, kPgRear}, {kPgRearEdgeMat, kPgRearEdge}, {kPgGrilleMat, kPgGrille}, {kPgRimMat, kPgRimColor}, {kPgMeshMat, kPgMesh}, {kPgPipeMat, kPgPipe}, {kPgSeatMat, kPgSeats}, {kPgDashMat, kPgDash}, {kPgTrimMat, kPgTrim}};
     for (const auto& x : like) views[x[0]] = views[x[1]];   // a material page looks where its color page looks
+    {   // the setups (setup.inc): the height from the side, a wheel's tilt and place from ahead or behind, close to the ground
+        using namespace rcb::setup; const View low{{-4.1f, 0, .1f}, {0, 0, -.1f}, 46}, axle_f{{-1.5f, 2.1f, -.05f}, {-.45f, .6f, -.3f}, 40}, axle_r{{-1.5f, -2.1f, -.05f}, {-.45f, -.6f, -.3f}, 40};
+        views[kPgSetup1 + kHeightF] = views[kPgSetup1 + kHeightR] = low; views[kPgSetup1 + kTiltF] = views[kPgSetup1 + kTrackF] = axle_f; views[kPgSetup1 + kTiltR] = views[kPgSetup1 + kTrackR] = axle_r; views[kPgSetup1 + kGlow] = views[kPgSetup1 + kLamps] = lamps; views[kPgSetup1 + kWheels] = views[kPgSetup1 + kTyres] = wheels; }
 }
 int32_t shop_cam = 0; int cam_page = -1; bool lights_ours = false; uint64_t cam_size_of = 0; vise::Vec3 car_min{}, car_max{};
 void cam_off(NativeHandle v) {
@@ -39,5 +42,5 @@ void shop_view(double dt) {    // every tick
     else { inv.call<void>(h::SET_CAM_ACTIVE, shop_cam, true); inv.call<void>(0x611B6219061182BEULL, shop_cam, at(w.at), false); inv.call<void>(0x77262BD6D89991A6ULL, shop_cam, w.fov); }
     if (shop_cam <= 0) return;
     inv.call<void>(0xE3C5BF3D6B74C6CBULL, shop_cam, at(w.to)); inv.call<void>(h::RENDER_SCRIPT_CAMS, true, false, int32_t{0}, true, false, int32_t{0}); cam_page = p;
-    const bool lamps = p == kPgHead || p == kPgOne || p == kPgTail || p == kPgFrontTint || p == kPgLaser || p == kPgLaserColor || p == kPgLaserClear; if (lamps != lights_ours) { lights_ours = lamps; inv.call<void>(h::SET_VEHICLE_LIGHTS, v, int32_t{lamps ? 2 : 0}); }
+    const bool lamps = p == kPgHead || p == kPgOne || p == kPgTail || p == kPgFrontTint || p == kPgLaser || p == kPgLaserColor || p == kPgLaserClear || p == kPgSetup1 + rcb::setup::kGlow; if (lamps != lights_ours) { lights_ours = lamps; inv.call<void>(h::SET_VEHICLE_LIGHTS, v, int32_t{lamps ? 2 : 0}); }
 }

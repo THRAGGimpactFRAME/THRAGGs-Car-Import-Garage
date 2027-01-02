@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QMenu, QPushButton, QVBoxL
 import areas
 import colors
 import materialsdata
+import partcolordata
 import view3d
 import zones
 from toolpages import ToolPage
@@ -280,6 +281,10 @@ class Materials(ToolPage):
                 seen.add(p["kind"])
         except (OSError, ValueError, KeyError):
             pass
+        for z in partcolordata.zones_of(self.win.doc):      # part colors: their start color, and of their surfaces only the start one (the others lie in the same place)
+            zone = partcolordata.name_of(z)
+            rgb[zone] = colors.unit(materialsdata.shade(z["color"], z["finish"]))
+            hidden |= {partcolordata.material_name(z, s) for s in partcolordata.surfaces_of(z) if s not in partcolordata.shown(z["surface"])}
         self.big.want = rgb, finish, off, hidden
         self.big.dress()
         self.win.wheels(self.big)

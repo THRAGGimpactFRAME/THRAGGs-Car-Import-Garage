@@ -250,10 +250,11 @@ def panels(folder, say=print, card=None, only=()):
 
 def bays(folder, say=print, card=None, look=False):
     """After panels(): the engine room and the trunk, looked into with the lid open. Liners with holes through which one sees the ground get
-    their inner side. Only what lies under the lid; a surface is closed as a whole when a fifth of it is seen from behind."""
+    their inner side. Only what lies under the lid; a surface is closed as a whole when a fifth of it is seen from behind.
+    Then the trunk's real gaps get dark panels behind them, see tub(), and its thin slits dark strips, see skirt()."""
     import json
     f = Path(folder)/"body.glb"; c = json.loads((Path(folder)/"body.vehicle").read_text(encoding="utf-8-sig"))["config"]; body = H.Body(f); n = len(body.F)
-    part = lambda names: np.isin(body.N, [i for i, p in enumerate(body.parts) if p in names]); opens = opening(c); extra = c.get("moving_parts", {}).get("extra", {}); lid = {r: part(opens.get(r, ())) for r in ("hood", "trunk", *extra)}; gone = np.zeros(n, bool)
+    called = unique_names(body); part = lambda names: np.isin(body.N, [i for i, p in enumerate(called) if p in names]); opens = opening(c); extra = c.get("moving_parts", {}).get("extra", {}); lid = {r: part(opens.get(r, ())) for r in ("hood", "trunk", *extra)}; gone = np.zeros(n, bool)
     for r in opens: gone |= part(opens[r])
     special = np.array([lamp(x) or "emissive" in x.lower() for x in body.names]+[False])[body.M]
     e = np.max([np.linalg.norm(body.P[body.F[:, i]].astype(float)-body.P[body.F[:, j]], axis=1) for i, j in ((0, 1), (1, 2), (2, 0))], 0)
@@ -295,8 +296,294 @@ def bays(folder, say=print, card=None, look=False):
             n1, _, z1 = card.draw(L, [(two, [0, 1], False)]); n2, back, z2 = card.draw(L, [(two, [0], True)]); q = back & (n2 >= 0) & (n1 >= 0) & (z2 < z1-H.step(z2)) & (z1-z2 < .8); np.maximum(cover, np.bincount(n2[q], H.cm2(z2, L, card.size)[q], n), out=cover)
         card.free(two); k = surfaces(T, chosen); on = k >= 0; bad = np.bincount(k[on], cover[on]) > 8; chosen[on] &= ~bad[k[on]]
     text = ", ".join(f"{r} {a:.0f} cm2" for r, a in told.items())
-    if look or not chosen.any(): say(f"    under the lids, seen through: {text}"); return told
-    added = write(body, chosen); body.glb.save(f); say(f"    under the lids, seen through: {text}; {added} triangles closed"); return told
+    if look or not chosen.any(): say(f"    under the lids, seen through: {text}")
+    else: added = write(body, chosen); body.glb.save(f); say(f"    under the lids, seen through: {text}; {added} triangles closed")
+    if not look: tub(folder, say, card); skirt(folder, say, card)
+    return told
+
+def unique_names(body):
+    """part names as body.vehicle has them (compiler/glb_geometry.py): the second of a name is <name>__vf_<node>"""
+    nodes = body.glb.g["nodes"]; at = {id(x): i for i, x in enumerate(nodes)}; reserved = {x.get("name") for x in nodes}; seen, new = set(), {}
+    for i, x in enumerate(nodes):
+        n = x.get("name", "")
+        if not n.strip() or n in seen:
+            k = f"{n or 'node'}__vf_{i}"
+            while k in reserved: k += "_"
+            reserved.add(k); n = k
+        seen.add(n); new[i] = n
+    parts = list(body.parts)
+    for q, m, a, c, nm, x in body.rows:
+        if c: parts[body.N[a]] = new[at[id(x)]]
+    return parts
+
+TUB = "tub_sheet"                           # the part with the dark panels of tub()
+CELL = .09                                  # their size: small enough to dent with the skin
+
+def hits(T, axis, sign, u, v):
+    """all places where the line along `axis` through (u, v) meets triangles T (n,3,3): their coordinate on that axis, and whether the front faces a line going the `sign` way"""
+    a, b = [i for i in range(3) if i != axis]
+    m = (T[:, :, a].min(1) <= u) & (T[:, :, a].max(1) >= u) & (T[:, :, b].min(1) <= v) & (T[:, :, b].max(1) >= v); t = T[m]
+    if not len(t): return np.zeros(0), np.zeros(0, bool)
+    p = t[:, :, [a, b]]-(u, v); e = np.stack([p[:, i, 0]*p[:, (i+1) % 3, 1]-p[:, i, 1]*p[:, (i+1) % 3, 0] for i in range(3)], 1); area = e.sum(1)
+    ok = (((e >= 0).all(1)) | ((e <= 0).all(1))) & (np.abs(area) > 1e-12); t, e, area = t[ok], e[ok], area[ok]
+    at = (e[:, 1]*t[:, 0, axis]+e[:, 2]*t[:, 1, axis]+e[:, 0]*t[:, 2, axis])/area
+    n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0])[:, axis]; return at, n*sign < 0
+
+def filled(d):
+    """empty places of a grid take the middle value of their neighbours, then a 3x3 median smooths it"""
+    d = d.copy()
+    if not np.isfinite(d).any(): return d
+    def around(x): q = np.pad(x, 1, constant_values=np.nan); return np.stack([q[i:i+x.shape[0], j:j+x.shape[1]] for i in range(3) for j in range(3)])
+    while not np.isfinite(d).all():
+        k = around(d); some = ~np.isfinite(d) & np.isfinite(k).any(0); d[some] = np.nanmedian(k[:, some], 0)
+    return np.nanmedian(around(d), 0)
+
+def around_car(sky):
+    """the empty pixels joined to the picture's edge: outside the car's outline, not a hole in it"""
+    o = np.zeros_like(sky); o[[0, -1]] = sky[[0, -1]]; o[:, [0, -1]] = sky[:, [0, -1]]
+    while True:
+        was = o.sum()
+        for turn in (lambda a: a, lambda a: a[:, ::-1], lambda a: a.T, lambda a: a.T[:, ::-1]):
+            a, b = turn(sky), turn(o); run = 2*np.cumsum(~a, 1); b[...] = a & (np.maximum.accumulate(run+b, 1) == run+1)
+        if o.sum() == was: return o
+
+def sheet(point, U, V, depth, inward):
+    """a grid of triangles, each turned to face `inward` (a function of its middle)"""
+    P = np.array([[point(u, v, depth[j][i]) for i, u in enumerate(U)] for j, v in enumerate(V)], float).reshape(-1, 3); k = len(U)
+    i = (np.arange(len(V)-1)[:, None]*k+np.arange(k-1)).ravel(); F = np.r_[np.c_[i, i+1, i+k], np.c_[i+1, i+k+1, i+k]]
+    t = P[F]; n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]); turn = (n*inward(t.mean(1))).sum(1) < 0; F[turn] = F[turn][:, ::-1]; return P, F
+
+def candidates(body, lid, wheels):
+    """a box of panels round the room under the trunk lid, each point as far out as the car allows: behind everything that is there"""
+    Q = body.P[body.F[lid]].reshape(-1, 3).astype(float); lo, hi = np.percentile(Q, 1, 0), np.percentile(Q, 99, 0)
+    other = body.middle[~lid, 2].mean(); way = 1. if (lo+hi)[2]/2 > other else -1.
+    rear, inner = (hi[2], lo[2]) if way > 0 else (lo[2], hi[2]); length = max(abs(rear-inner)+.4, 1.1); front = rear-way*length
+    half = max(-lo[0], hi[0]); xmax = half+.16; top = min(hi[1], lo[1]+.55)
+    z0, z1 = sorted((front, rear+way*.08)); T = body.P[body.F[~lid & ~body.glass]].astype(float); mn, mx = T.min(1), T.max(1)
+    T = T[(mx[:, 2] > z0-.5) & (mn[:, 2] < z1+.5) & (mx[:, 1] > lo[1]-1.) & (mn[:, 1] < top+.2)]
+    n = lambda a, b: np.linspace(a, b, max(2, int(np.ceil(abs(b-a)/CELL))+1))
+    X, Z = n(-xmax, xmax), n(z0, z1)
+    # the floor: a little under the one that is there; where none is, a hand and a half below the lid
+    got = []
+    for x in n(-.6*half, .6*half):
+        for z in n(inner, rear-way*.12):
+            at, front_ = hits(T, 1, -1, x, z); at = at[front_ & (at < lo[1]+.12) & (at > lo[1]-.55)]
+            if len(at): got.append(at.max())
+    floor = np.clip(np.percentile(got, 10)-.03, lo[1]-.3, lo[1]-.08) if len(got) > 20 else lo[1]-.26
+    Y = n(floor, top-.02)
+    wz = [(np.array(w.get("center") or w["point"], float), w["radius"], w.get("width") or .28) for w in wheels.values()]
+    def clear(x, y, z):                     # not into a wheel
+        for c, r, wd in wz:
+            if x*c[0] > 0 and np.hypot(y-c[1], z-c[2]) < r+.09: x = np.sign(x)*min(abs(x), abs(c[0])-wd/2-.09)
+        return x
+    parts = []; wall = {}
+    for side in (-1, 1):
+        d = np.full((len(Y), len(Z)), np.nan)
+        for j, y in enumerate(Y):
+            for i, z in enumerate(Z):
+                at, _ = hits(T, 0, side, y, z); at = at*side; at = at[at > .35]
+                if len(at): d[j, i] = min(at.max()-.035, xmax)
+        wall[side] = filled(d) if np.isfinite(d).any() else np.full_like(d, half)
+    d = np.full((len(Y), len(X)), np.nan); e = d.copy()
+    for j, y in enumerate(Y):
+        for i, x in enumerate(X):
+            at, _ = hits(T, 2, way, x, y); s = at*way
+            k = s[(s > (inner+rear)*way/2)]
+            if len(k): d[j, i] = min(k.max()-.035, rear*way+.04)
+            k = s[(s < inner*way) & (s > front*way)]
+            if len(k): e[j, i] = k.min()-.012
+    back = filled(d) if np.isfinite(d).any() else np.full_like(d, rear*way-.08)
+    e = filled(e) if np.isfinite(e).any() else np.full_like(e, front*way)
+    def within(x, z, j):                    # no panel reaches past another one: nothing stands out beyond a corner of the car
+        return float(np.clip(x, -np.interp(z, Z, wall[-1][j]), np.interp(z, Z, wall[1][j])))
+    def before(x, z, j): return min(z*way, float(np.interp(x, X, back[j])))*way
+    for side in (-1, 1):
+        parts.append(sheet(lambda z, y, q: (clear(side*q[0], y, z), y, before(side*q[0], z, q[1])), Z, Y, [[(wall[side][j, i], j) for i in range(len(Z))] for j in range(len(Y))], lambda m, s=side: np.array([-s, 0, 0.])))
+    rows = lambda a: [[(a[j, i], j) for i in range(len(X))] for j in range(len(Y))]
+    parts.append(sheet(lambda x, y, q: (within(x, q[0]*way, q[1]), y, q[0]*way), X, Y, rows(back), lambda m: np.array([0, 0, -way])))
+    parts.append(sheet(lambda x, y, q: (clear(within(x, q[0]*way, q[1]), y, q[0]*way), y, q[0]*way), X, Y, rows(e), lambda m: np.array([0, 0, way])))
+    def bottom(x, z, y): x = within(x, z, 0); z = before(x, z, 0); return (clear(x, y, z), y, z)
+    parts.append(sheet(bottom, X, Z, [[floor]*len(X) for z in Z], lambda m: np.array([0, 1., 0])))
+    P, F, at = [], [], 0
+    for p, f in parts: P.append(p); F.append(f+at); at += len(p)
+    P, F = np.concatenate(P), np.concatenate(F); t = P[F]; area = np.linalg.norm(np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]), axis=1)
+    return P.astype("f4"), F[area > 2e-5], lo, hi, way, floor, front
+
+def tub(folder, say=print, card=None, stem="body"):
+    """After bays(): where one still sees through the car from above or behind into the open trunk, dark panels go behind what is there
+    (walls, front wall, floor). They belong to the fixed body, are one-sided towards the trunk, and only those triangles stay that are
+    seen through a gap, are not seen from outside with everything shut, and cover no trim. A second run does nothing."""
+    import json
+    folder = Path(folder); f = folder/f"{stem}.glb"; v = folder/f"{stem}.vehicle"; c = json.loads((v if v.is_file() else folder/"body.vehicle").read_text(encoding="utf-8-sig"))["config"]; body = H.Body(f)
+    if TUB in body.parts: return 0
+    names = unique_names(body); lidparts = opening(c).get("trunk", set()); lid = np.isin(body.N, [i for i, p in enumerate(names) if p in lidparts])
+    if not (lid & ~body.glass).any(): return 0
+    wheels = c.get("wheel_measurements", {}); P, F, lo, hi, way, low, front = candidates(body, lid & ~body.glass, wheels)
+    card = card or Card(); old = card.size; card.resize(448); n = len(body.F); m = len(F)
+    shut = card.mesh(body.P, body.F, np.where(lid, 1, np.where(body.glass, 2, 0))); opened = card.mesh(body.P, body.F, np.where(lid, -1, 0)); new = card.mesh(P, F, np.zeros(m, int))
+    drum = H.drum_mesh(card, wheels); rim = [(drum, [0], True)] if drum else []
+    # 1. with everything shut (glass looked through) a panel may show only where today one sees the back of something or the world through a hole in
+    #    the car. Never past the car's outline (it would stick out) and never in front of anything that is drawn.
+    keep = np.ones(m, bool)
+    light = np.zeros(n+(len(drum["order"]) if drum else 0)+1, bool); light[:n] = (H.colors(body).max(1) > 85) | np.array([lamp(x) for x in body.names]+[False])[body.M]   # paint, lamps, seats: notice at once
+    for kind, L in [x for turn in (0., .5) for x in H.looks(body, wheels, turn)[0]]:
+        if kind == "under": continue
+        r = [] if kind == "arch" else rim
+        k, _, zc = card.draw(L, [(shut, [0, 1], False)]+r+[(new, [0], False)]); k = k-n-(len(drum["order"]) if r else 0); on = (k >= 0) & (k < m)
+        if not on.any(): continue
+        n1, _, z1 = card.draw(L, [(shut, [0, 1], False)]+r); _, back_, z2 = card.draw(L, [(shut, [0, 1, 2], True)]+r)
+        px = H.cm2(zc, L, card.size)
+        drawn = on & (n1 >= 0) & ~(back_ & (z1-z2 > .03)) & (z1-zc > .012); bright = drawn & light[n1]      # dark things deep behind a hole may be covered
+        for q, least in ((bright, 3.), (drawn & ~bright, 12.), (on & around_car(z2 >= H.FAR-1) if (on & (n1 < 0)).any() else None, 1.)):
+            if q is not None: keep &= np.bincount(k[q], px[q], m) <= least
+    # 2. looked into from behind, the sides and above: which are seen through a gap, which would cover something
+    mid = np.array([0., lo[1]+.1, (lo+hi)[2]/2]); eyes = []
+    for x in (-1.3, -.8, -.35, 0, .35, .8, 1.3):
+        for up, back in ((.18, 1.5), (.55, 1.25), (1., 1.0), (1.5, .45), (1.5, -.15)):
+            if abs(x) > 1 and back < 0: continue
+            eyes.append(H.turned(mid+[x, up, way*(back+.3)], mid, .62))
+    for _ in range(3):
+        show = card.mesh(P, F, np.where(keep, 0, -1)); need = np.zeros(m); cover = np.zeros(m); seen = np.zeros(m, bool)
+        for L in eyes:
+            n0, _, _ = card.draw(L, [(shut, [0, 1, 2], False)]+rim); inside = (n0 >= 0) & (n0 < n); inside[inside] = lid[n0[inside]]
+            n1, _, z1 = card.draw(L, [(opened, [0], False)]+rim); n2, back_, z2 = card.draw(L, [(opened, [0], True)]+rim); k, _, z = card.draw(L, [(show, [0], False)])
+            here = (k >= 0) & (z < z1-.004); px = H.cm2(z, L, card.size)
+            g_ = (np.arange(card.size)+.5)/card.size*2-1; X, Y = np.meshgrid(g_*L[2], g_*L[2]); hit = L[0]+(np.stack([X, Y, -np.ones_like(X)], -1)@L[1])*z1[..., None]
+            past = (hit[..., 1] < low-.02) | ((hit[..., 2]-front)*way < -.02) | (n1 >= n)        # the underside, the cabin or a wheel, seen from the trunk
+            gap = (n1 < 0) | (back_ & (n2 >= 0) & (z1-z2 > .03)) | (n1 >= n) | (hit[..., 1] < low-.02)    # really seen through: only this is worth a panel
+            through = gap | past
+            under = (k >= 0) & (n1 < 0)
+            q = (here | under) & gap & inside; need += np.bincount(k[q], px[q], m)
+            q = (here & ~through & (n1 >= 0)) | (under & ~inside & around_car(n0 < 0)); cover += np.bincount(k[q], px[q], m)      # in front of trim, or hanging in the air
+            q = (here | under) & inside; seen[k[q]] = True
+        card.free(show)
+        bad = keep & (cover > 10) & (cover > .4*need)
+        keep &= ~bad
+        if not bad.any(): break
+    used = keep & (need > 4)                      # a gap worth a panel, not a pixel at an edge
+    for x in (shut, opened, new, drum): x and card.free(x)
+    card.resize(old)
+    if need[used].sum() < 100: say("    trunk tub: nothing to add"); return 0
+    at = weld(P); near = np.zeros(at.max()+1, bool); near[at[F[used]]] = True; used = keep & (used | ((near[at[F]].sum(1) >= 2) & (cover <= 2)))   # and their neighbours, for dents
+    add_part(body, TUB, P, F[used]); body.glb.save(f); say(f"    trunk tub: {used.sum()} triangles of dark panels ({need[used].sum():.0f} cm2 of gaps behind them)"); return int(used.sum())
+
+SKIRT = "tub_skirt"                         # the part with the narrow strips of skirt()
+
+def in_opening(L, n, z2, lo, hi, way):
+    """pixels whose line of sight goes into the trunk's own room (or first meets something there): a spoiler's outline or a gap on top of a
+    rear fender, beside the opening, does not"""
+    k = (np.arange(n)+.5)/n*2-1; X, Y = np.meshgrid(k*L[2], k*L[2]); ray = np.stack([X, Y, -np.ones_like(X)], -1)@L[1]; ray = np.where(np.abs(ray) < 1e-9, 1e-9, ray)
+    half = max(-lo[0], hi[0]); rear, inner = (hi[2], lo[2]) if way > 0 else (lo[2], hi[2]); front = rear-way*max(abs(rear-inner)+.4, 1.1); top = lo[1]+.75*(min(hi[1], lo[1]+.55)-lo[1])
+    a = np.array([-(half-.1), lo[1]-.4, min(front, rear-way*.05)]); b = np.array([half-.1, top, max(front, rear-way*.05)])
+    t0, t1 = (a-L[0])/ray, (b-L[0])/ray; enter = np.minimum(t0, t1).max(-1); leave = np.maximum(t0, t1).min(-1)
+    through = (leave > np.maximum(enter, 0)) & (enter < z2)
+    hit = L[0]+ray*np.minimum(z2, 30.)[..., None]
+    near = (z2 < H.FAR-1) & (np.abs(hit[..., 0]) <= half+.02) & (hit[..., 1] <= min(hi[1], lo[1]+.9)+.06) & (hit[..., 1] >= lo[1]-.4) & ((hit[..., 2]-front)*way >= 0) & ((hit[..., 2]-rear)*way <= .02) & ((hit[..., 1] < top+.03) | (np.abs(hit[..., 0]) < half-.1))
+    return through | near
+
+def trunk_eyes(lo, hi, way):
+    """the five looks of trunkview.py and some between them"""
+    mid = (lo+hi)/2; to = np.array([0., lo[1]+.25*(hi[1]-lo[1])-.1, mid[2]]); deep = .5*(hi[2]-lo[2]); up_ = .35*(hi[1]-lo[1])
+    at = [(0, 1.0, 1.1), (0, .22, 1.45), (-1.0, .65, .75), (1.0, .65, .75), (0, 1.5, .3), (-.5, .35, 1.25), (.5, .35, 1.25), (-.5, 1.2, .7), (.5, 1.2, .7), (-1.2, 1.1, .3), (1.2, 1.1, .3), (0, .65, 1.35), (0, 1.35, -.1), (-.8, .15, 1.2), (.8, .15, 1.2)]
+    return [H.turned(to+[x, up+up_, way*(back+deep)], to, .62) for x, up, back in at]
+
+def borders(body, names, lidparts, lo, hi, way):
+    """open edges of the fixed body round the trunk opening: their two points, the direction of the surface's front and the one leading off the surface"""
+    lid = np.isin(body.N, [i for i, p in enumerate(names) if p in lidparts]); own = np.array([x == H.BACK for x in body.names]+[False])[body.M]
+    use = np.flatnonzero(~lid & ~own); at = weld(body.P, 1e-3); T = at[body.F[use]]; m = int(at.max())+1
+    e = np.stack([T, np.roll(T, -1, 1)], 2).reshape(-1, 2); key = np.minimum(e[:, 0], e[:, 1]).astype(np.int64)*m+np.maximum(e[:, 0], e[:, 1])
+    _, back, count = np.unique(key, return_inverse=True, return_counts=True); one = np.flatnonzero(count[back.ravel()] == 1)
+    t, i = use[one//3], one % 3; a = body.P[body.F[t, i]].astype(float); b = body.P[body.F[t, (i+1) % 3]].astype(float); c = body.P[body.F[t, (i+2) % 3]].astype(float)
+    mid = (a+b)/2; half = max(-lo[0], hi[0]); rear, inner = (hi[2], lo[2]) if way > 0 else (lo[2], hi[2]); front = inner-way*.25
+    ok = ~body.glass[t] & (np.abs(mid[:, 0]) < half+.08) & (mid[:, 1] > lo[1]-.35) & (mid[:, 1] < min(hi[1], lo[1]+1.0)+.08) & ((mid[:, 2]-front)*way > 0) & ((mid[:, 2]-rear)*way < .06) & (np.linalg.norm(b-a, axis=1) > .004)
+    a, b, c, t = a[ok], b[ok], c[ok], t[ok]; d = b-a; d /= np.linalg.norm(d, axis=1)[:, None]; off = a-c; off -= d*(off*d).sum(1)[:, None]; off /= np.maximum(np.linalg.norm(off, axis=1), 1e-9)[:, None]
+    return a, b, body.normal[t], off
+
+def skirt(folder, say=print, card=None, stem="body"):
+    """After tub(): the thin slits left round the opening (along the rear lip, beside a tailgate, at the rear window's sill) get narrow dark strips
+    from the open edges of the body, behind them, down or on across the slit. Only strips that show through a slit into the open trunk and
+    never show with everything shut stay. A second run does nothing; a car without such a slit is not written."""
+    import json
+    folder = Path(folder); f = folder/f"{stem}.glb"; v = folder/f"{stem}.vehicle"; c = json.loads((v if v.is_file() else folder/"body.vehicle").read_text(encoding="utf-8-sig"))["config"]; body = H.Body(f)
+    if SKIRT in body.parts: return 0
+    names = unique_names(body); lidparts = opening(c).get("trunk", set()); lid = np.isin(body.N, [i for i, p in enumerate(names) if p in lidparts]); solid = lid & ~body.glass
+    if not solid.any(): return 0
+    Q = body.P[body.F[solid]].reshape(-1, 3).astype(float); lo, hi = np.percentile(Q, 1, 0), np.percentile(Q, 99, 0); way = 1. if (lo+hi)[2]/2 > body.middle[~lid, 2].mean() else -1.
+    a, b, nr, off = borders(body, names, lidparts, lo, hi, way)
+    if not len(a): return 0
+    a0, b0 = a-nr*.004, b-nr*.004; down = np.array([0, -1., 0])
+    P, F = [], []; at = 0
+    for d, sink in ((down*.06, 0), (-nr*.05, 0), (off*.04-nr*.012, 0), (off*.09-nr*.025, 0), (down*.07, .016), (off*.05, .022), (-down*.05, .012)):   # down, back behind the edge, on across a slit, the same set deeper, up
+        p = np.stack([a0, b0, b0+d, a0+d], 1).reshape(-1, 3)-np.repeat(nr*sink, 4, 0); q = np.arange(len(a))*4+at; P.append(p); at += len(p)
+        for f_ in ((0, 1, 2), (0, 2, 3), (0, 2, 1), (0, 3, 2)): F.append(q[:, None]+f_)            # both faces: each is judged for itself
+    Pg, Fg = candidates(body, solid, c.get("wheel_measurements", {}))[:2]      # and what tub() had to leave open: its panels again, and a hand deeper
+    for p in (Pg, Pg-(0, .08, 0)):
+        P.append(p); F += [Fg+at, Fg[:, ::-1]+at]; at += len(p)
+    P, F = np.concatenate(P).astype("f4"), np.concatenate(F); t = P[F]; F = F[np.linalg.norm(np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]), axis=1) > 4e-5]; m = len(F)
+    wheels = c.get("wheel_measurements", {}); card = card or Card(); old = card.size; card.resize(600); n = len(body.F)
+    old_tub = np.array([p == TUB for p in body.parts]+[False])[body.N]
+    shut = card.mesh(body.P, body.F, np.where(lid, 1, np.where(body.glass, 2, 0))); opened = card.mesh(body.P, body.F, np.where(lid, -1, np.where(old_tub, 1, 0)))
+    drum = H.drum_mesh(card, wheels); rim = [(drum, [0], True)] if drum else []; r_ = len(drum["order"]) if drum else 0
+    light = np.zeros(n+r_+1, bool); light[:n] = (H.colors(body).max(1) > 85) | np.array([lamp(x) for x in body.names]+[False])[body.M]
+    keep = np.ones(m, bool); views = [x for turn in (0., .5) for x in H.looks(body, wheels, turn)[0] if x[0] != "under"]
+    views = [(k, L) for k, L in views if k == "inside" or (L[0][2]-(lo+hi)[2]/2)*way > -1.2]      # near the trunk: the rear half and the sides
+    seen = []                                                                       # the looks into the trunk without strips, drawn once
+    for L in trunk_eyes(lo, hi, way):
+        n0, _, _ = card.draw(L, [(shut, [0, 1, 2], False)]+rim); inside = (n0 >= 0) & (n0 < n); inside[inside] = lid[n0[inside]]
+        n1, _, z1 = card.draw(L, [(opened, [0, 1], False)]+rim); n2, back_, z2 = card.draw(L, [(opened, [0], True)]+rim)
+        g_ = (np.arange(card.size)+.5)/card.size*2-1; X, Y = np.meshgrid(g_*L[2], g_*L[2]); y = L[0][1]+(np.stack([X, Y, -np.ones_like(X)], -1)@L[1])[..., 1]*z1
+        gap = (n1 < 0) | (back_ & (n2 >= 0) & (z1-z2 > .03)) | (n1 >= n) | (y < lo[1]-.32)
+        if (n1 < 0).any(): gap &= ~around_car(n1 < 0)
+        gap &= inside & in_opening(L, card.size, z2, lo, hi, way)
+        trim = (n1 >= 0) & (n1 < n) & ~(back_ & (z1-z2 > .03)) & (y >= lo[1]-.32); air = (n1 < 0) & ~inside & around_car(n0 < 0) if (n1 < 0).any() else n1 < -1
+        seen.append((L, gap, trim, air, z1))
+    def into():
+        """2. what shows through a slit, what would cover something"""
+        show = card.mesh(P, F, np.where(keep, 0, -1)); need = np.zeros(m); cover = np.zeros(m)
+        for L, gap, trim, air, z1 in seen:
+            k, _, z = card.draw(L, [(show, [0], False)]); here = (k >= 0) & (z < z1-.0008)
+            if not here.any(): continue
+            px = H.cm2(z, L, card.size); q = here & gap; need += np.bincount(k[q], px[q], m)
+            q = (here & trim & (z1-z > .006)) | (here & air); cover += np.bincount(k[q], px[q], m)
+        card.free(show); return need, cover
+    for turn_ in range(6):
+        need, cover = into(); bad = keep & (cover > 3) & (cover > .3*need); keep &= ~bad
+        if os.environ.get("SKIRTDBG"): print("round", turn_, "kept", int(keep.sum()), "bad for trim", int(bad.sum()), "showing", int((keep & (need > 1.5)).sum()), "cm2", int(need[keep].sum()))
+        if bad.any() and turn_ < 3: continue
+        act = np.flatnonzero(keep & (need > 1.5))
+        if not len(act): break
+        new = card.mesh(P, F[act], np.zeros(len(act), int)); na = len(act); out = np.zeros(na, bool)
+        for kind, L in views:                                                       # 1. with everything shut
+            r = [] if kind == "arch" else rim
+            k, _, zc = card.draw(L, [(shut, [0, 1], False)]+r+[(new, [0], False)]); k = k-n-(r_ if r else 0); on = (k >= 0) & (k < na)
+            if not on.any(): continue
+            n1, _, z1 = card.draw(L, [(shut, [0, 1], False)]+r); _, back_, z2 = card.draw(L, [(shut, [0, 1, 2], True)]+r); px = H.cm2(zc, L, card.size)
+            drawn = on & (n1 >= 0) & ~(back_ & (z1-z2 > .03)); bright = drawn & light[n1]
+            tests = [(bright, .3), (drawn & ~bright & (z1-zc > .012), 3.)]
+            if (on & (n1 < 0)).any(): tests.append((on & around_car(z2 >= H.FAR-1), .3))
+            for q, least in tests: out |= np.bincount(k[q], px[q], na) > least
+        card.free(new); keep[act[out]] = False
+        if os.environ.get("SKIRTDBG"): print("   seen from outside", int(out.sum()), "of", na)
+        if not out.any(): break
+    need, cover = into(); keep &= ~((cover > 3) & (cover > .3*need))
+    for x in (shut, opened, drum): x and card.free(x)
+    card.resize(old); used = keep & (need > 1.5)
+    if need[used].sum() < 60: say("    trunk slits: nothing to add"); return 0
+    add_part(body, SKIRT, P, F[used]); body.glb.save(f); say(f"    trunk slits: {used.sum()} triangles of dark strips ({need[used].sum():.0f} cm2 of slits behind them)"); return int(used.sum())
+
+def add_part(body, name, P, F):
+    """a new fixed part of the body, dark, in the place of the whole car"""
+    glb, g = body.glb, body.glb.g; mat = next((i for i, x in enumerate(g["materials"]) if x.get("name") == H.BACK), None)
+    if mat is None: mat = dark_material(glb)
+    used, ix = np.unique(F, return_inverse=True); ix = ix.reshape(-1, 3); P = P[used].astype("<f4"); N = np.zeros((len(P), 3))
+    t = P[ix].astype(float); n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0])
+    for i in range(3): np.add.at(N, ix[:, i], n)
+    N[np.linalg.norm(N, axis=1) < 1e-12] = (0, 1, 0)      # two faces back to back: no direction of their own
+    N = (N/np.linalg.norm(N, axis=1)[:, None]).astype("<f4"); uv = (np.stack([P[:, 0]+.37*P[:, 1], P[:, 2]+.61*P[:, 1]], 1)*.15+.5).astype("<f4")
+    def put(a, kind):
+        g["accessors"].append(dict(bufferView=glb.add_bytes(a.tobytes(), 34962), componentType=5126, count=len(a), type=kind, min=a.min(0).tolist(), max=a.max(0).tolist())); return len(g["accessors"])-1
+    g["meshes"].append(dict(primitives=[dict(attributes=dict(POSITION=put(P, "VEC3"), NORMAL=put(N, "VEC3"), TEXCOORD_0=put(uv, "VEC2")), indices=glb.add_index(ix), material=mat)]))
+    g["nodes"].append(dict(name=name, mesh=len(g["meshes"])-1)); g["scenes"][g.get("scene", 0)]["nodes"].append(len(g["nodes"])-1)
 
 def flakes(folder, say=print, card=None):
     """The underside of a lid: a few painted triangles facing down between dark ones (Challenger) become dark too. Only triangles nobody sees from outside."""

@@ -28,10 +28,10 @@ def drawing(kind, faint=False):
     """the picture of a list, 168 x 96"""
     keep = drawing.__dict__.setdefault("keep", {})
     if (kind, faint) not in keep:
-        p = QPixmap(168, 96); p.fill(QColor("#141518")); q = QPainter(p); q.setRenderHint(QPainter.Antialiasing); at = lambda x, y: QPointF(14+x*1.4, 82-y*1.4); body, glass, wheels = SHAPES[kind]; r = 11 if kind != "bike" else 14
-        q.setPen(QPen(QColor("#3a3e46" if faint else "#6a6e77"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); q.setBrush(QColor("#1d1f23" if faint else "#33373f")); q.drawPolygon(QPolygonF([at(*x) for x in body])); q.setPen(Qt.NoPen); q.setBrush(QColor("#17181b" if faint else "#1a1c20"))
+        p = QPixmap(168, 96); p.fill(QColor("#1c1d1d")); q = QPainter(p); q.setRenderHint(QPainter.Antialiasing); at = lambda x, y: QPointF(14+x*1.4, 82-y*1.4); body, glass, wheels = SHAPES[kind]; r = 11 if kind != "bike" else 14
+        q.setPen(QPen(QColor("#3c3e3d" if faint else "#858885"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)); q.setBrush(QColor("#2c2d2d" if faint else "#3c3e3d")); q.drawPolygon(QPolygonF([at(*x) for x in body])); q.setPen(Qt.NoPen); q.setBrush(QColor("#1c1d1d" if faint else "#1c1d1d"))
         if glass: q.drawPolygon(QPolygonF([at(*x) for x in glass]))
-        for x in wheels: c = at(x, 8); q.setBrush(QColor("#141518")); q.drawEllipse(c, r+2, r+2); q.setBrush(QColor("#2b2e34" if faint else "#55585f")); q.drawEllipse(c, r-1, r-1); q.setBrush(QColor("#141518")); q.drawEllipse(c, r-6, r-6)
+        for x in wheels: c = at(x, 8); q.setBrush(QColor("#1c1d1d")); q.drawEllipse(c, r+2, r+2); q.setBrush(QColor("#3b3d3c" if faint else "#5a5d5b")); q.drawEllipse(c, r-1, r-1); q.setBrush(QColor("#1c1d1d")); q.drawEllipse(c, r-6, r-6)
         q.end(); keep[kind, faint] = p
     return keep[kind, faint]
 
@@ -59,7 +59,7 @@ class Card(QStyledItemDelegate):
     def sizeHint(self, o, i): return QSize(o.widget.gridSize().width() if isinstance(o.widget, QListView) and o.widget.gridSize().width() > 0 else 240, self.H)
     def paint(self, q, o, i):
         c, n = i.data(CAR), i.data(CAR+1) or 0; no = bool(c["no"]); on = bool(o.state & QStyle.State_Selected); r = QRectF(o.rect).adjusted(2, 2, -4, -4); q.save(); q.setRenderHint(QPainter.Antialiasing); q.setRenderHint(QPainter.SmoothPixmapTransform)
-        q.setPen(QPen(QColor(ACCENT if on else "#8a7a74" if o.state & QStyle.State_HasFocus else "#2b2e34"), 1)); q.setBrush(QColor("#3a2a25" if on else "#26292e" if o.state & QStyle.State_MouseOver else "#1d1f23")); q.drawRoundedRect(r, 8, 8); p = QRectF(r.x()+6, r.y()+7, 81, 46); path = QPainterPath(); path.addRoundedRect(p, 5, 5); q.save(); q.setClipPath(path); q.drawPixmap(p.toRect(), drawing(c["list"], no)); q.restore()
+        q.setPen(QPen(QColor(ACCENT if on else "#b6b8b4" if o.state & QStyle.State_HasFocus else "#3b3d3c"), 1)); q.setBrush(QColor("#4a4c4b" if on else "#363838" if o.state & QStyle.State_MouseOver else "#2c2d2d")); q.drawRoundedRect(r, 3, 3); p = QRectF(r.x()+6, r.y()+7, 81, 46); path = QPainterPath(); path.addRect(p); q.save(); q.setClipPath(path); q.drawPixmap(p.toRect(), drawing(c["list"], no)); q.restore()
         f = QFont(o.font); f.setWeight(QFont.DemiBold); m = QFontMetrics(f); small = QFont(o.font); small.setPixelSize(12); s = QFontMetrics(small); x, w = p.right()+10, r.right()-p.right()-18; lines, rest = [], c["name"]
         while rest and len(lines) < 2:
             a = ""
@@ -67,17 +67,17 @@ class Card(QStyledItemDelegate):
                 if a and m.horizontalAdvance(a+" "+word) > w or len(lines) == 0 and not a and m.horizontalAdvance(word) > w: break
                 a = (a+" "+word).strip()
             a = a if a and not lines else rest; lines.append(a); rest = rest[len(a):].strip()
-        y = r.center().y()-(m.height()*len(lines)+s.height()+1)/2; q.setFont(f); q.setPen(QColor("#85888f" if no else "#f2f0ec"))
+        y = r.center().y()-(m.height()*len(lines)+s.height()+1)/2; q.setFont(f); q.setPen(QColor("#9b9e9a" if no else "#f2f2ee"))
         for t in lines: q.drawText(QRectF(x, y, w, m.height()), Qt.AlignLeft | Qt.AlignVCenter, m.elidedText(t, Qt.ElideRight, int(w))); y += m.height()
-        q.setFont(small); q.setPen(QColor(GOOD if n else "#85888f" if no else "#a4a6ad")); q.drawText(QRectF(x, y+1, w, s.height()), Qt.AlignLeft | Qt.AlignVCenter, s.elidedText(number(n) if n else "Can't take a model" if no else kinds(c), Qt.ElideRight, int(w))); q.restore()
+        q.setFont(small); q.setPen(QColor(GOOD if n else "#9b9e9a" if no else "#b6b8b4")); q.drawText(QRectF(x, y+1, w, s.height()), Qt.AlignLeft | Qt.AlignVCenter, s.elidedText(number(n) if n else "Can't take a model" if no else kinds(c), Qt.ElideRight, int(w))); q.restore()
 
 
 class Kind(QStyledItemDelegate):
     """a list on the left: its name, and how many cars are in it"""
     def sizeHint(self, o, i): return QSize(100, 33)
     def paint(self, q, o, i):
-        q.save(); q.setRenderHint(QPainter.Antialiasing); r = QRectF(o.rect).adjusted(1, 1, -1, -1); on = bool(o.state & QStyle.State_Selected) and not o.widget.property("search"); q.setPen(QPen(QColor(ACCENT), 1) if on else Qt.NoPen); q.setBrush(QColor("#3a2a25" if on else "#26292e" if o.state & QStyle.State_MouseOver else "#00000000")); q.drawRoundedRect(r, 7, 7); small = QFont(o.font); small.setPixelSize(12)
-        q.setPen(QColor("#f2f0ec")); q.setFont(o.font); q.drawText(r.adjusted(11, 0, -44, 0), Qt.AlignLeft | Qt.AlignVCenter, i.data(Qt.DisplayRole)); q.setFont(small); q.setPen(QColor("#a4a6ad")); q.drawText(r.adjusted(0, 0, -11, 0), Qt.AlignRight | Qt.AlignVCenter, str(i.data(CAR+1))); q.restore()
+        q.save(); q.setRenderHint(QPainter.Antialiasing); r = QRectF(o.rect).adjusted(1, 1, -1, -1); on = bool(o.state & QStyle.State_Selected) and not o.widget.property("search"); q.setPen(Qt.NoPen if on else Qt.NoPen); q.setBrush(QColor("#4a4c4b" if on else "#363838" if o.state & QStyle.State_MouseOver else "#00000000")); q.drawRect(r); small = QFont(o.font); small.setPixelSize(12)
+        q.setPen(QColor("#f2f2ee")); q.setFont(o.font); q.drawText(r.adjusted(11, 0, -44, 0), Qt.AlignLeft | Qt.AlignVCenter, i.data(Qt.DisplayRole)); q.setFont(small); q.setPen(QColor("#b6b8b4")); q.drawText(r.adjusted(0, 0, -11, 0), Qt.AlignRight | Qt.AlignVCenter, str(i.data(CAR+1))); q.restore()
 
 
 class Garage(QWidget):
@@ -189,7 +189,7 @@ class TakeOut(QDialog):
     def __init__(self, parent, rows):
         super().__init__(parent); self.setWindowTitle("Models in the game"); self.resize(500, 640); self.value = None; v = QVBoxLayout(self); v.setContentsMargins(16, 14, 16, 14); v.setSpacing(9); n = len(rows); v.addWidget(label(f"{n} of {steps.MAX} places are taken."+(" To put a new model into the game, take one of these out." if n >= steps.MAX else "")+" The files stay here, so you can put it back later.", "dim"))
         self.find = QLineEdit(placeholderText="Search"); self.find.setClearButtonEnabled(True); self.find.textChanged.connect(self.filter); v.addWidget(self.find); s = self.list = QListWidget(); s.setObjectName("box"); s.setItemDelegate(CarRow(s)); s.setMouseTracking(True); s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); s.setVerticalScrollMode(QListWidget.ScrollPerPixel); v.addWidget(s, 1)
-        for now, name, under, icon in rows: i = QListWidgetItem(f"{name}\n{under}"); i.setData(CAR, now); i.setData(CAR+1, "#a4a6ad"); i.setIcon(icon); i.setToolTip(i.text()); s.addItem(i)
+        for now, name, under, icon in rows: i = QListWidgetItem(f"{name}\n{under}"); i.setData(CAR, now); i.setData(CAR+1, "#b6b8b4"); i.setIcon(icon); i.setToolTip(i.text()); s.addItem(i)
         self.yes = button("Take out of the game", self.take, "main"); v.addLayout(row(None, button("Close", self.reject), self.yes)); s.setCurrentRow(0); self.yes.setEnabled(bool(rows)); s.itemDoubleClicked.connect(lambda *_: self.take()); self.find.setFocus()
     def filter(self, t):
         first = None; t = gamecars.plain(t).split()

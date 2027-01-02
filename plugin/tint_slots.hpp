@@ -16,7 +16,7 @@
 #include "who.hpp"
 namespace rcb::tints {
 constexpr uint32_t kBuild = 0x05516C80u, kMark = 0x00676490u, kFind = 0x00350170u, kList = 0x08FE1188u, kHeap = 0x0AB83EC0u, kRow = 0x037766A0u, kPaints = 0x0A922F70u;
-constexpr int kParts = 32; constexpr uint16_t kSign = 0xC0DE;
+constexpr int kParts = 48; constexpr uint16_t kSign = 0xC0DE;
 struct Wish { uint8_t part, on, exact; uint16_t paint; uint32_t color; };   // paint: place in the game's paint list; exact: color (0xAABBGGRR as the table wants it) goes over it
 struct Car { uint32_t ecs, wanted; uint64_t model; uint32_t want[16], game[16], rows, rows_now, builds, used; unsigned char row_of[256]; Wish part[kParts]; uint32_t extra; };   // wanted: bit n = slot n is ours; game/rows: what the game had made itself; row_of: part number -> row
 struct State { SRWLOCK lock; uint32_t clock; Car car[64]; };

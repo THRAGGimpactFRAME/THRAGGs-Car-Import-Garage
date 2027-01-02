@@ -2,6 +2,32 @@
 
 Changes in **THRAGG's Car Import Garage**. Dates are from the author's work notes.
 
+## Early alpha 0.1.2, January 2027
+
+### In the game
+
+- Cars have their real size. The launcher shows the sizes next to those of the game's car.
+- Rear doors open as on the game's four-door cars, with seats behind them, and the doors still open in the right place after a crash.
+- New mod shop pages: ride height, wheel tilt and track width, front and rear; headlight brightness, engine power, top speed, grip, engine sound and how much damage the car takes.
+- The model's original paint can be chosen. Up to eight areas of a car can have their own color and material, such as carbon.
+- Changes made in the mod shop are kept after a restart. Colors are saved at once.
+
+### In the launcher
+
+- New look.
+- Choose your runner: LMB, Tequila, CNF or, experimental, another one. The launcher checks its version and warns you before an update can break something.
+- First-time setup, a guide, and pages to report a bug or give feedback. Nothing is sent by itself.
+- 3D view: crash preview, lights and laser, and hiding the part you are working on (H).
+- Finds the parts of a car better, also in files with other part names or with all parts in one mesh.
+
+### Not checked in the game yet
+
+- Bought in the mod shop, but not checked while driving: wheel tilt, engine power, top speed, grip, engine sound, tires that can't burst.
+- Part colors and the original paint after a restart of the game.
+- A person sitting in the back.
+
+Cars that you built before keep their old size until you build them again.
+
 ## Early alpha 0.1.1, 31 December 2026
 
 - New button **Get cars from LibertyCity**: choose and download a car in your browser, and the launcher adds the finished file by itself.

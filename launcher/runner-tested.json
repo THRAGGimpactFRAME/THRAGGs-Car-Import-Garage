@@ -1,0 +1,12 @@
+{
+ "about": "Versions that we really played with the car mod: cars and mod shop seen in the game. A version is known by the checksum of its main file, never by its name. Add a line only after a real test.",
+ "runners": [
+  {"kind": "lmb", "name": "LMB 0.9.1", "date": "2026-12-31", "main": {"larp_runtime.dll": "329160e345c2b8d025b65918f0e7fd07be59e6e6be2550b690f10d418cc59810"}},
+  {"kind": "tequila", "name": "Tequila 1.1.0 with the engine made for the cars", "date": "2026-12-31", "main": {"native/tequila_native.dll": "d448434a86732b7da3d55480c5c5bb5dfd9d3cd2f766556b3f0876ae7a9e011b"}},
+  {"kind": "cnf", "name": "CNF 2.0 (build ee424ca0e9)", "date": "2027-01-01", "main": {"bin/cnf.exe": "d12f1ea0795b69fc1db42f09c72f811963d143d10fc91fa756f1781616b7588a"}}
+ ],
+ "vise": {
+  "about": "The part of VISE that brings the cars into the game (plugins/vise-vfs.asi), seen working.",
+  "parts": ["d143925cc244fe4201f402201348c50ff61c713034af8b404c506adb28b62a9f", "610a24d869b7e11da7fdeac76e85e3957b78158d233080419552bc1b1677c6ee"]
+ }
+}

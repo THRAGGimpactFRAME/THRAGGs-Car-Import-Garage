@@ -63,7 +63,7 @@ class Dials(_Over):
         for k in range(30):
             a = k/30
             on = a < share
-            color = QColor("#e2552f") if a >= .86 else QColor("#e9e7e3")
+            color = QColor("#ffc61a") if a >= .86 else QColor("#f2f2ee")
             color.setAlpha(235 if on else 45)
             q.fillRect(QRectF(14+k*7, 14+10*(1-a), 5, 8+10*a), color)
         f = QFont(self.font())
@@ -75,11 +75,11 @@ class Dials(_Over):
         f.setPixelSize(12)
         f.setWeight(QFont.Weight.Normal)
         q.setFont(f)
-        q.setPen(QColor("#a6a8b3"))
+        q.setPen(QColor("#b6b8b4"))
         q.drawText(QRectF(122, 68, 40, 20), Qt.AlignmentFlag.AlignLeft, "km/h")
         q.drawText(QRectF(14, 91, 100, 16), Qt.AlignmentFlag.AlignLeft, f"{round(i['rpm']/100)*100} rpm")
         ring = QRectF(174, 45, 48, 48)
-        q.setPen(QPen(QColor("#e2552f"), 2))
+        q.setPen(QPen(QColor("#ffc61a"), 2))
         q.drawEllipse(ring)
         f.setPixelSize(26)
         f.setWeight(QFont.Weight.Bold)
@@ -134,7 +134,7 @@ class Keys(_Over):
             q.setPen(QColor("#ffffff"))
             q.drawText(QRectF(12, y, 70, 17), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, k)
             q.setFont(f)
-            q.setPen(QColor("#c4c6d0"))
+            q.setPen(QColor("#d4d6d2"))
             q.drawText(QRectF(84, y, 160, 17), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, what)
 
 

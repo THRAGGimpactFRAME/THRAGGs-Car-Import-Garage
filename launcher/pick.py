@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QGridLayout, QPushButton, QVBoxLayout, QWidget
 import numpy as np
-import beam, carparts, checks, colors, edits, extras, kinds, startlook, steps
+import beam, carparts, checks, colors, edits, extras, insidefix, kinds, startlook, steps
 from optional import Optional
 from ui import GOOD, MISSING, UNSURE, Choices, Fold, Latest, Note, PartRow, Slide, Task, button, emptied, grid, inner, label, memory, remember, row
 
@@ -27,7 +27,7 @@ SAY_PIPE = {**SAY_DO, "black": "It starts black.", "color": "It starts in your c
 SMOOTH = "Careful: this is a picture. With a color of its own it becomes a smooth plate."
 SMOOTH_PIPE = "Careful: this is a picture. In the game it becomes a smooth plate."
 GRILLES = ("color_grille", "color_mesh")
-CALM = "#a4a6ad"
+CALM = "#b6b8b4"
 SLOW = 45000                # ms after which a search counts as slow: the window says so, and a new one may start
 
 
@@ -105,14 +105,14 @@ class PickPage(QWidget):
         self.act = QButtonGroup(self); self.act.setExclusive(True); self.badd, self.boff = QPushButton("Add"), QPushButton("Take away")
         for i, x in enumerate((self.badd, self.boff)): x.setObjectName("pick"); x.setCheckable(True); self.act.addButton(x, i)
         self.badd.setChecked(True); m.addLayout(row(self.badd, self.boff)); m.addWidget(label("Hold Alt to take away.", "small")); m.addLayout(row(button("Grow", lambda: self.reshape("grow"), tip_="A little more all around."), button("Shrink", lambda: self.reshape("shrink"), tip_="A little less all around."), button("Smooth edge", lambda: self.reshape("smooth")))); m.addLayout(row(button("Start from Auto", self.from_auto, tip_="Begin again with what the search found."), button("Clear", self.clear)))
-        self.bfly = button("Zoom to it", self.fly); self.balone = QPushButton("Show only this"); self.balone.setObjectName("pick"); self.balone.setCheckable(True); self.balone.clicked.connect(self.show_alone); b.addLayout(row(self.bfly, self.balone)); self.bmirror = button("", self.mirror); b.addWidget(self.bmirror)
+        self.bfly = button("Zoom to it", self.fly); self.balone = QPushButton("Show only this"); self.balone.setObjectName("pick"); self.balone.setCheckable(True); self.balone.clicked.connect(self.show_alone); b.addLayout(row(self.bfly, self.balone)); self.bhide = button("Hide this part", lambda: self.w.hider.key(), tip_="Out of the way, to get at what is behind it. It stays chosen, and the car keeps it. With Shift: what is under the mouse.", key="H"); b.addWidget(self.bhide); self.bmirror = button("", self.mirror); b.addWidget(self.bmirror)
         # how it opens
         self.obox, o = inner(7); b.addWidget(self.obox); self.oslide = Slide("Open it here to check", 0, 100, " %", big=False); self.open_ = self.oslide.slider; self.open_.valueChanged.connect(lambda x: None if self.quiet else self.w.view.open_lid(self.role, x/100, animate=False)); o.addWidget(self.oslide); o.addLayout(row(button("Open or close", self.swing), button("Everything", self.swing_all, tip_="Opens or closes all doors, the hood and the trunk.")))
         # what the lamps look like from the start
         self.lbox, l = inner(7); b.addWidget(self.lbox); self.lhead = label("From the start", "h2"); l.addWidget(self.lhead); self.lcolor = QComboBox(); self.lcolor.setMaxVisibleItems(14)
         for n, c in zip(LIGHTS, colors.LIGHT): self.lcolor.addItem(colors.dot("#"+c, 16), n)
         self.lcolor.currentIndexChanged.connect(lambda x: self.look("front", x)); l.addWidget(self.lcolor); self.lone = QComboBox(); self.lone.addItems(["Both lamps on", "Left lamp off", "Right lamp off"]); self.lone.currentIndexChanged.connect(lambda x: self.look("one", x)); l.addWidget(self.lone)
-        self.lnight = button("Look at it at night", lambda: self.w.set_night(not self.w.view.night()), key="N"); l.addWidget(self.lnight); self.tslide = Slide("Tint", 0, 9, " %", 10, 0, big=False); self.ltint = self.tslide.slider; self.ltint.valueChanged.connect(lambda x: self.look("tail", x)); l.addWidget(self.tslide); self.hslide = Slide("Tint", 0, 9, " %", 10, 0, big=False, tip_="Makes the front lamps darker. At night they light the road a little less then."); self.htint = self.hslide.slider; self.htint.valueChanged.connect(lambda x: self.look("front_tint", x)); l.addWidget(self.hslide); l.addWidget(label("You can change this in the mod shop at any time.", "small"))
+        self.lnight = button("Look at it at night", lambda: self.w.set_night(not self.w.night_button.isChecked()), key="N"); l.addWidget(self.lnight); self.tslide = Slide("Tint", 0, 9, " %", 10, 0, big=False); self.ltint = self.tslide.slider; self.ltint.valueChanged.connect(lambda x: self.look("tail", x)); l.addWidget(self.tslide); self.hslide = Slide("Tint", 0, 9, " %", 10, 0, big=False, tip_="Makes the front lamps darker. At night they light the road a little less then."); self.htint = self.hslide.slider; self.htint.valueChanged.connect(lambda x: self.look("front_tint", x)); l.addWidget(self.hslide); l.addWidget(label("You can change this in the mod shop at any time.", "small"))
         # the beam of the "Laser Eye"
         self.zbox, z = inner(7, 6); b.addWidget(self.zbox); z.addWidget(label("Laser eye", "h2")); self.zside = QComboBox(); self.zside.addItems(["No laser", "Left headlight", "Right headlight", "Both headlights"]); self.zside.setAccessibleName("Laser eye"); self.zside.setToolTip("A beam of light out of the lamp. It shines while the high beam is on, and that lamp goes dark."); self.zside.currentIndexChanged.connect(lambda x: self.look("laser", x)); z.addWidget(self.zside)
         self.zmore, z2 = inner(7); z.addWidget(self.zmore); self.zcolor = QComboBox(); self.zcolor.setMaxVisibleItems(14); self.zcolor.setAccessibleName("Color of the beam"); self.zcolor.addItem("Same as the headlights")
@@ -122,7 +122,7 @@ class PickPage(QWidget):
         # a color to try
         self.cbox, c = inner(7); b.addWidget(self.cbox); self.csay = label("", "dim"); c.addWidget(self.csay); self.cpaint = colors.Swatches(colors.paints(), 9); self.cinside = colors.Swatches(colors.INSIDE, 9)
         for s in (self.cpaint, self.cinside): s.picked.connect(self.try_color); c.addWidget(s)
-        c.addLayout(row(button("Other color…", self.try_other), button("Stop trying", lambda: self.try_color(None))))
+        c.addLayout(row(button("Other color…", self.try_other), button("Stop trying", lambda: self.try_color(None)))); self.sorter = insidefix.Sorter(self); c.addWidget(self.sorter.button)
 
     # ---- the car as a whole ----
     @property
@@ -247,7 +247,7 @@ class PickPage(QWidget):
     def finish_run(self):
         run, d, w = self.run, self.w.doc, self.w
         if not run or run["said"] or not d or self.running() or not self.done or self.search_due(): return
-        if self.failed: return self.progress()
+        if self.failed and (self.found.get("odd") or not self.auto): return self.progress()     # odd: turned or the wrong size, front and back of a logo could be swapped
         if not run["logos"]:
             run["logos"] = True
             if hasattr(w, "logo_auto") and not any(e["do"] == "area" for e in d.get("edits") or []) and self.entry("color_logo_front").get("auto", True) and self.entry("color_logo_rear").get("auto", True):
@@ -281,12 +281,12 @@ class PickPage(QWidget):
         if look and self.slow: t = "The search is taking longer than usual. You can go on working: what it finds is added when it is there."
         elif look:
             n = sum(1 for k in kinds.KINDS if self.parts(k["id"])); t = f"{'Looking for the other parts' if self.auto else 'Looking for doors and lamps'}… {n} part{'s' if n != 1 else ''} found so far ({int(time.monotonic()-self.began)} s)"
-        elif self.failed: t = "One part of the search did not work on this car. Try again, or choose the missing parts with Manual." if self.done and any(self.parts(k["id"]) for k in kinds.KINDS) else "The search did not work on this car. Try again, or choose the parts with Manual."
+        elif self.failed and not self.logo_wait.isActive(): t = (self.found.get("why") or "One part of the search did not work on this car.")+(" Choose the missing parts with Manual." if self.found.get("odd") else " Try again, or choose the missing parts with Manual.") if self.done and any(self.parts(k["id"]) for k in kinds.KINDS) else "The search did not work on this car. Try again, or choose the parts with Manual."
         elif self.logo_wait.isActive(): t = "Looking for the logos…"
         elif run and run["end"]:
             c = self.counts(); opt = len(extras.doubtful(self.w.doc, self.opt.rows)) if self.opt.rows else 0
             t = f"Done: {c['found']} parts found, {c['check']} to check, {c['gone']} not in this file"+(f", {c['hand']} chosen by you" if c["hand"] else "")+"."+(f" Optional parts to check: {opt}." if opt else "")
-        self.runline.setText(t); self.runline.setVisible(bool(t)); self.again.setVisible(self.failed and not look or look and self.slow); self.bright.setEnabled(not (look and not self.slow and run and not run["said"]))
+        self.runline.setText(t); self.runline.setVisible(bool(t)); self.again.setVisible(self.failed and not look and not self.found.get("odd") or look and self.slow); self.bright.setEnabled(not (look and not self.slow and run and not run["said"]))
     def say_again(self):
         """the details of the chosen part, after the search changed its mind about waiting"""
         if self.role and self.choice: self.text()
@@ -420,9 +420,10 @@ class PickPage(QWidget):
         self.obox.setVisible(role in OPEN and bool(self.parts(role))); self.ebox.setVisible(eng); self.pickhead.setVisible(eng); self.lbox.setVisible(role in ("light_front", "glass_front", "glass_rear")); self.hslide.setVisible(role in ("light_front", "glass_front")); self.lcolor.setVisible(role == "light_front"); self.lone.setVisible(role == "light_front"); self.lnight.setVisible(role == "light_front"); self.tslide.setVisible(role == "glass_rear"); self.zbox.setVisible(role == "light_front"); self.cbox.setVisible(k["group"] == "Colors"); self.cinside.setVisible(role in INSIDE); self.cpaint.setVisible(role not in INSIDE)
         self.dbox.setVisible(role in ACTS and bool(self.parts(role))); [self.doing.of[v].setVisible(role in PIPES) for v in SHINY]; self.doing.choose(self.doing_of(role))
         self.bmirror.setVisible(bool(two) or k["group"] in ("Glass", "Lamps", "Colors") and "logo" not in role); self.bmirror.setText(f"Same on the other side: {NAMES[two][0].lower()+NAMES[two][1:]}" if two else "Also on the other side of the car"); self.bmirror.setToolTip("Chooses the matching parts there." if two else "Adds the matching parts of the other side."); self.kept.setVisible(not k["pick"] and role not in ACTS); self.kept.setText(KEPT if not k["used"] else "The search decides this part by itself. A choice by hand is saved, but not used yet.")
+        self.sorter.button.setVisible(role in INSIDE)
         self.csay.setText("Try a color: exactly these surfaces change in the mod shop." if k["used"] else "Try a color to see the surfaces. The mod shop can't change them yet.")
         x = self.w.doc.get("look", {}); self.lcolor.setCurrentIndex(x.get("front", 0)); self.lone.setCurrentIndex(x.get("one", 0)); self.ltint.setValue(x.get("tail", 0)); self.htint.setValue(x.get("front_tint", 0)); self.zside.setCurrentIndex(x.get("laser", 0)); self.zcolor.setCurrentIndex(x.get("laser_color", 0)); self.zclear.setValue((x.get("laser_clear", 0) or 6)-1); self.laser_look(); self.open_.setValue(round(self.w.view.lid_open(role)*100)); self.quiet = False
-        self.mbox.setVisible(not auto); self.text(); self.tools(); self.paint()
+        self.mbox.setVisible(not auto); self.text(); self.tools(); self.paint(); self.hide_text()
         if eng: self.engine_fill()
         elif new: self.w.view.set_engine_edit(False)
         if fly: self.fly()
@@ -433,7 +434,7 @@ class PickPage(QWidget):
         if n and auto: what = "" if unsure and note else "Found, but not sure. Please check it." if unsure else "Found by itself."
         elif n: what = f"Chosen by you: {n} part{'s' if n != 1 else ''}."
         elif auto and self.waiting(): what = "Looking for it… You can also press Manual and pick it yourself."; own = []
-        elif auto and self.failed: what = "The search failed. Press \"Try again\" at the top, or Manual to pick it."; own = []
+        elif auto and self.failed: what = (self.found.get("why") or "The search failed.")+(" Press Manual to pick it." if self.found.get("odd") else " Press \"Try again\" at the top, or Manual to pick it."); own = []
         elif auto: what = "" if own or note and r == "color_mesh" else "Not in this file. If you can see it on the car, press Manual and click it."
         else: what = "Nothing chosen: it stays closed." if r in OPEN else "Nothing chosen yet. Click it on the car."
         if r in (*GRILLES, *PIPES) and n and not auto and self.picture_of(r): note = SMOOTH_PIPE if r in PIPES else SMOOTH
@@ -502,11 +503,12 @@ class PickPage(QWidget):
             elif not r and self.opt.of(node): self.opt.choose(node)
             elif not r: self.w.hint("This belongs to no part yet. Choose a part in the list, then press Manual.")
             return
-        k = self.scope.currentIndex(); on = self.act.checkedId() == 0 and not (keys and keys & Qt.AltModifier)
+        k = self.scope.currentIndex(); on = self.act.checkedId() == 0 and not (keys and keys & Qt.AltModifier); self.w.hider.guard(lambda: self.choice, lambda: self.take(k, node, mat, point, on)); self.keep()
+    def take(self, k, node, mat, point, on):
+        v = self.w.view
         if k in (0, 3): i = v.island(node, mat, point) if k == 0 else v.scene.surface(node, mat, point); self.choice.put(node, mat, i["triangles"] if i else None, on)
         elif k == 1: self.choice.put(node, mat, None, on)
         else: [self.choice.put(n, m, None, on) for n, m in v.pieces_of_node(node)]
-        self.keep()
     def painted(self, hits, on):
         if not self.manual() or not self.shown: return
         if self.act.checkedId() == 1: on = not on
@@ -520,7 +522,7 @@ class PickPage(QWidget):
     def reshape(self, how):
         s = self.w.view.scene; on = np.zeros(len(s.tri), bool); on[self.choice.numbers()] = True; new = s.reshape(on, how)
         if (new == on).all(): return self.w.hint("Nothing to change here.")
-        self.choice = Choice.of(s, np.flatnonzero(new)); self.keep()
+        self.w.hider.guard(lambda: self.choice, lambda: setattr(self, "choice", Choice.of(s, np.flatnonzero(new)))); self.keep()
     def mirror(self):
         s = self.w.view.scene; two = kinds.other(self.role); there = s.mirrored(self.choice.numbers())
         if not len(there): return self.w.hint("There is nothing like it on the other side.")
@@ -531,6 +533,8 @@ class PickPage(QWidget):
 
     # ---- the picture ----
     def plain(self): self.check = False; self.bcheck.setChecked(False); self.paint()
+    def hide_text(self):
+        if self.shown and self.role and hasattr(self.w, "hider"): t, on = self.w.hider.text(); self.bhide.setText(t); self.bhide.setEnabled(on)
     def check_all(self): self.check = self.bcheck.isChecked(); (self.show_alone(False), self.w.view.look("three")) if self.check else None; self.paint()
     def paint(self):
         v = self.w.view
@@ -543,6 +547,7 @@ class PickPage(QWidget):
     def show_alone(self, on=None):
         self.alone = self.balone.isChecked() if on is None else bool(on); self.balone.setChecked(self.alone)
         if not self.alone: self.w.view.set_alone(None)
+        elif self.role: self.w.hider.show(self.role)      # only this, and hidden: nothing would be left
         self.paint()
     def lids(self):
         """what opens in the picture, and how: around the hinge that the build will use"""
@@ -562,7 +567,8 @@ class PickPage(QWidget):
     def look(self, k, x):
         if self.quiet or not self.w.doc: return
         self.w.doc.setdefault("look", {})[k] = x; self.w.touched("look-"+k); self.laser_look()
-        if k not in startlook.LASER: self.lights(); self.apply_tries()
+        self.lights()
+        if k not in startlook.LASER: self.apply_tries()
     def laser_look(self):
         """the small picture of the beam, and what can be done with it"""
         x = self.w.doc.get("look", {}); n = x.get("laser_color", 0) or x.get("front", 0); self.zbeam.show_it(colors.unit(colors.LIGHT[min(n, len(colors.LIGHT)-1)]), min(max((x.get("laser_clear", 0) or 6)-1, 0), 9)); self.zmore.setVisible(bool(x.get("laser", 0))); now = self.w.now(); self.znow.setVisible(bool(now and now[3]))
@@ -573,15 +579,8 @@ class PickPage(QWidget):
         except OSError: return self.w.hint("The laser could not be saved in the game's folder. Is the disk full, or the file open?")
         self.w.store(); self.w.hint("The laser is in the game. It shines while the high beam is on.")
     def lights(self):
-        """what shines at night in the picture"""
-        v = self.w.view; d = self.w.doc
-        if not d or not v.scene: return
-        s = v.scene; k = d.get("look", {}); front = colors.unit(colors.LIGHT[min(k.get("front", 0), len(colors.LIGHT)-1)]); t = Choice(s, self.parts("light_front")).numbers(); one = k.get("one", 0)
-        if one and len(t): x = s.pos[s.tri[t]][:, :, 0].mean(1); t = t[x > 0 if one == 1 else x < 0]
-        shine = [(front, s.parts(t)), ((1., .06, .05), Choice(s, self.parts("light_rear")).marks())]
-        for e in d["edits"]:
-            if e["do"] == "glow" and e["node"] != "*": c = Choice(s, [e]).numbers(); z = s.pos[s.tri[c]][:, :, 2].mean() if len(c) else 0; shine.append((front if z < 0 else (1., .06, .05), s.parts(c)))
-        v.set_lights(shine, (*front, 0. if one == 1 else 1., 0. if one == 2 else 1.))
+        """what shines in the picture: the lamps were found, or a color was changed"""
+        if hasattr(self.w, "lamps"): self.w.lamps.again(); self.w.lampbar.words()
     def try_color(self, c):
         if c is None: self.tries.pop(self.role, None)
         else: self.tries[self.role] = colors.unit(c)

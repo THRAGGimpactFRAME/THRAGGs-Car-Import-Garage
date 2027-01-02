@@ -4,7 +4,7 @@ import ctypes, hashlib, os, struct, subprocess, sys
 from ctypes import wintypes
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; NAME = "THRAGG's Car Import Garage"; FOLDER = "THRAGGs Car Import Garage"; EXE = FOLDER+".exe"; MAGIC = b"3DCILPK1"; BLOCK = 48 << 20
-UNITS = ("launcher", "licenses", "gta5-reader", "src", "build/main091", "build/plugin-final", "tools/python", "tools/scripts", "tools/scratch-rims", "tools/logs/paint-items.txt", "ABOUT-THE-SOURCE.txt", EXE)      # what an update changes as a whole; all else in the folder belongs to the user
+UNITS = ("launcher", "licenses", "gta5-reader", "src", "build/main091", "build/plugin-final", "build/cnf-host", "tools/python", "tools/scripts", "tools/scratch-rims", "tools/logs/paint-items.txt", "ABOUT-THE-SOURCE.txt", EXE)      # what an update changes as a whole; all else in the folder belongs to the user
 ONCE = ("plugin/modded_bodies.txt",); DIRS = ("cars", "downloads", "appdata/Local", "appdata/Roaming", "tools/logs/launch", "build/laser", "backups")
 _c = ctypes.WinDLL("cabinet", use_last_error=True); LZMS = 5
 for n in ("CreateCompressor", "CreateDecompressor"): getattr(_c, n).argtypes = [wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]

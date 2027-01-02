@@ -2,14 +2,14 @@
 
 **THRAGG's Car Import Garage**, from a GTA 5 car file to driving it in GTA VI. First get the launcher: the setup program or the portable zip from [Releases](https://github.com/THRAGGimpactFRAME/THRAGGs-Car-Import-Garage/releases), or build it yourself with [SETUP.md](../SETUP.md).
 
-**This is an early alpha.** Make a backup of your LMB folder, saves included, before you start.
+**This is an early alpha.** Make a backup of your runner's folder and your saves before you start. The page **Guide** in the launcher shows the same steps.
 
 ## What you need
 
-- GTA VI 1.0.2.1 and LMB 0.9.1 with VISE. For Tequila see step 7.
+- GTA VI 1.0.2.1 and one of these, with VISE: LMB 0.9.1, Tequila 1.1.0 (see step 7) or CNF 2.0.
 - A car file for GTA 5 or FiveM (see [Where to get car files](#where-to-get-car-files)): `.yft`, or an `.rpf`, `.zip`, `.rar` or `.7z` with one in it. It must not be locked.
 - **Permission to use the model.** Most free models have an author and terms. Read them.
-- Free disk space: 2 GB for a build. The first car also needs about 8 GB on the disk with LMB, because a changed copy of the game's start file is made there.
+- Free disk space: 2 GB for a build. The first car also needs about 8 GB on the disk with your runner, because a changed copy of the game's start file is made there.
 - GTA VI closed while you build.
 
 A normal road car with four wheels is the best first try.
@@ -33,7 +33,7 @@ This project has nothing to do with LibertyCity.net and doesn't check the files 
 ## 1. Start the launcher
 
 1. Start "THRAGG's Car Import Garage" (portable version: `THRAGGs Car Import Garage.exe`, built from the source: `Car Launcher.cmd`).
-2. The first time, "Set up" opens. Choose the folder with `larp-launcher.exe` in it.
+2. The first time, "Set up" opens. Choose the program you play with. If it is not in the list, press "Choose another folder…". The launcher says whether your version fits.
 3. Confirm that this is your own copy of the game, and press "Set up". The launcher reads your game once. This takes a few minutes.
 
 ## 2. Add the car file
@@ -42,7 +42,7 @@ This project has nothing to do with LibertyCity.net and doesn't check the files 
 2. Give the car a name.
 3. Choose the GTA VI car it belongs to. In the game you find your car in the mod shop **of that car**. It also gets that car's engine sound.
 
-![The start page](images/10-launcher-my-cars.jpg)
+![The start page](images/launcher-my-cars.jpg)
 
 ## 3. Look at the parts
 
@@ -53,7 +53,7 @@ This project has nothing to do with LibertyCity.net and doesn't check the files 
 
 Take most care with doors, lamps and windows.
 
-![Parts in color, everything open](images/11-launcher-doors-and-parts.jpg)
+![Parts in color](images/launcher-parts.jpg)
 
 ## 4. Colors and wheels
 
@@ -65,7 +65,7 @@ For a first car, leave everything else as it is.
 
 ## 5. Check and build
 
-1. Open **Tests** and look at what is unsure.
+1. Look at **Size**: cars are built in their real size. Then open **Tests** and look at what is unsure.
 2. Close GTA VI.
 3. Open **Build** and press **Build and put into the game**.
 
@@ -73,7 +73,7 @@ On the author's PC one car took about two and a half to three minutes. If it fai
 
 ## 6. Drive it
 
-1. Start the game through LMB as always.
+1. Start the game as always, with the program you chose under "Where I play".
 2. Get the GTA VI car you chose in step 2.
 3. Drive it into a car mod shop. If the shop refuses it because of a tracker, register it at a Pay 'n' Spray first.
 4. Open **Pro Builds**, then **Variants**, and buy your car.
@@ -92,7 +92,7 @@ Something wrong? Close the game, correct it in the launcher and build again.
 
 ## 7. Tequila
 
-Tequila 1.1.0 works too, but only with an engine that you build from its source with our patch. The launcher puts cars into LMB only. A script brings them from there into Tequila. The steps are in [SETUP.md, part 7](../SETUP.md#7-tequila-optional).
+Tequila 1.1.0 was played with an engine that is built from its source with our patch. The steps are in [SETUP.md, part 7](../SETUP.md#7-tequila-optional). With Tequila's own engine the launcher uses a small start-up file instead (`car_host.dll`); that way was not played on Tequila yet.
 
 ## Take the car out again
 

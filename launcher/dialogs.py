@@ -12,8 +12,8 @@ class _Two(QStyledItemDelegate):
     """the name on the left, the kind on the right"""
     def sizeHint(self, o, i): return QSize(100, 34)
     def paint(self, q, o, i):
-        q.save(); q.setRenderHint(q.RenderHint.Antialiasing); r = QRectF(o.rect).adjusted(1, 1, -1, -1); on = bool(o.state & QStyle.State_Selected); q.setPen(QColor("#e2552f") if on else Qt.NoPen); q.setBrush(QColor("#3a2a25" if on else "#26292e" if o.state & QStyle.State_MouseOver else "#00000000")); q.drawRoundedRect(r, 6, 6); c = i.data(Qt.UserRole); small = QFont(o.font); small.setPixelSize(12); side = i.data(Qt.UserRole+1); w = QFontMetrics(small).horizontalAdvance(side)
-        q.setFont(small); q.setPen(QColor("#a4a6ad")); q.drawText(r.adjusted(0, 0, -10, 0), Qt.AlignRight | Qt.AlignVCenter, side); q.setFont(o.font); q.setPen(QColor("#f2f0ec")); q.drawText(r.adjusted(10, 0, -w-20, 0), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(o.font).elidedText(c["name"], Qt.ElideRight, int(r.width()-w-30))); q.restore()
+        q.save(); q.setRenderHint(q.RenderHint.Antialiasing); r = QRectF(o.rect).adjusted(1, 1, -1, -1); on = bool(o.state & QStyle.State_Selected); q.setPen(Qt.NoPen); q.setBrush(QColor("#4a4c4b" if on else "#363838" if o.state & QStyle.State_MouseOver else "#00000000")); q.drawRect(r); c = i.data(Qt.UserRole); small = QFont(o.font); small.setPixelSize(12); side = i.data(Qt.UserRole+1); w = QFontMetrics(small).horizontalAdvance(side)
+        q.setFont(small); q.setPen(QColor("#b6b8b4")); q.drawText(r.adjusted(0, 0, -10, 0), Qt.AlignRight | Qt.AlignVCenter, side); q.setFont(o.font); q.setPen(QColor("#f2f2ee")); q.drawText(r.adjusted(10, 0, -w-20, 0), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(o.font).elidedText(c["name"], Qt.ElideRight, int(r.width()-w-30))); q.restore()
 
 
 class PickCar(QDialog):
@@ -127,7 +127,8 @@ class Trouble(QDialog):
         super().__init__(parent); self.setWindowTitle("This did not work"); self.setMinimumWidth(460); self.setMaximumWidth(620); v = QVBoxLayout(self); v.setContentsMargins(18, 16, 18, 16); v.setSpacing(10); v.addWidget(label(text, "h2")); n = what_next(text)
         if n and n not in text: v.addWidget(label(n))
         if safe: v.addWidget(label(safe, "dim"))
-        self.more = QPlainTextEdit(more); self.more.setReadOnly(True); self.more.setFixedHeight(180); self.more.hide(); v.addWidget(self.more); self.show_button = button("Show details", self.details, "flat"); self.copy = button("Copy details", lambda: QApplication.clipboard().setText(f"{text}\n\n{more}"), "flat"); [b.setVisible(bool(more)) for b in (self.show_button, self.copy)]; self.yes = button("Close", self.accept, "main"); self.yes.setDefault(True); v.addLayout(row(self.show_button, self.copy, None, self.yes)); self.yes.setFocus()
+        self.more = QPlainTextEdit(more); self.more.setReadOnly(True); self.more.setFixedHeight(180); self.more.hide(); v.addWidget(self.more); self.show_button = button("Show details", self.details, "flat"); self.copy = button("Copy details", lambda: QApplication.clipboard().setText(f"{text}\n\n{more}"), "flat"); self.tell = False; self.report = button("Report this…", self.tell_it, "flat", "Writes a bug report with these details. You see it before anything is sent."); [b.setVisible(bool(more)) for b in (self.show_button, self.copy, self.report)]; self.yes = button("Close", self.accept, "main"); self.yes.setDefault(True); v.addLayout(row(self.show_button, self.copy, self.report, None, self.yes)); self.yes.setFocus()
+    def tell_it(self): self.tell = True; self.accept()
     def details(self): on = not self.more.isVisibleTo(self); self.more.setVisible(on); self.show_button.setText("Hide details" if on else "Show details"); self.adjustSize()
 
 
@@ -144,8 +145,8 @@ class _Found(QStyledItemDelegate):
     """one line of the search: what, and where it is"""
     def sizeHint(self, o, i): return QSize(100, 44)
     def paint(self, q, o, i):
-        q.save(); q.setRenderHint(q.RenderHint.Antialiasing); r = QRectF(o.rect).adjusted(2, 1, -2, -1); on = bool(o.state & QStyle.State_Selected); q.setPen(QColor("#e2552f") if on else Qt.NoPen); q.setBrush(QColor("#37292a" if on else "#262833" if o.state & QStyle.State_MouseOver else "#00000000")); q.drawRoundedRect(r, 7, 7)
-        title, under = i.data(Qt.UserRole); small = QFont(o.font); small.setPixelSize(12); q.setFont(o.font); q.setPen(QColor("#f3f1ed")); q.drawText(r.adjusted(11, 4, -11, -r.height()/2+1), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(o.font).elidedText(title, Qt.ElideRight, int(r.width()-22))); q.setFont(small); q.setPen(QColor("#a6a8b3")); q.drawText(r.adjusted(11, r.height()/2-1, -11, -4), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(small).elidedText(under, Qt.ElideRight, int(r.width()-22))); q.restore()
+        q.save(); q.setRenderHint(q.RenderHint.Antialiasing); r = QRectF(o.rect).adjusted(2, 1, -2, -1); on = bool(o.state & QStyle.State_Selected); q.setPen(Qt.NoPen); q.setBrush(QColor("#4a4c4b" if on else "#363838" if o.state & QStyle.State_MouseOver else "#00000000")); q.drawRect(r)
+        title, under = i.data(Qt.UserRole); small = QFont(o.font); small.setPixelSize(12); q.setFont(o.font); q.setPen(QColor("#f2f2ee")); q.drawText(r.adjusted(11, 4, -11, -r.height()/2+1), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(o.font).elidedText(title, Qt.ElideRight, int(r.width()-22))); q.setFont(small); q.setPen(QColor("#b6b8b4")); q.drawText(r.adjusted(11, r.height()/2-1, -11, -4), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(small).elidedText(under, Qt.ElideRight, int(r.width()-22))); q.restore()
 
 
 class Finder(QFrame):

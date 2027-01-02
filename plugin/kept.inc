@@ -56,10 +56,10 @@ void say_catalog(uint64_t mine, uint64_t base) {   // mine: the body I sit in, b
         const auto want = b ? catalog_of(b) : 0u; if (want && rcb::at<uint32_t>(c.at) != want) { rcb::put(c.at, want); ++n; } }
     if (n) say(std::format("{} bodies say the catalog number of their game car", n)); first = false;
 }
-std::vector<std::pair<uint32_t, uint32_t>> worn_now(NativeHandle v) { std::vector<std::pair<uint32_t, uint32_t>> t; const auto add = [&](uint32_t s) { if (const auto i = worn(v, s); i && i != ~0u) t.push_back({s, i}); }; for (auto s : kSlots) add(s); for (auto s : kUpgrades) add(s); return t; }
+std::vector<std::pair<uint32_t, uint32_t>> worn_now(NativeHandle v) { std::vector<std::pair<uint32_t, uint32_t>> t; const auto add = [&](uint32_t s) { if (const auto i = worn(v, s); i && i != ~0u) t.push_back({s, i}); }; for (auto s : kSlots) add(s); for (auto s : kUpgrades) add(s); for (auto s : carry::kExtra) add(s); carry::clean(t); return t; }
 void kept_put(NativeHandle v, uint64_t m, const Tie& t, uint64_t base, const Kept* look = nullptr) {   // this item now wears body m; look: it got back what stands in the list
     auto* k = kept_of(t); if (!k && m == base) return;   // the game's own car, never changed: the game does it all
-    auto w = look && look->body == m ? look->worn : worn_now(v);   /* a car just made still says its factory parts: that went into the list, and the restart after that brought the car without its paint and upgrades (28 Dec 2026) */ if (k && k->body == m && k->worn == w) return; const bool fresh = !k || k->body != m;
+    auto w = look && look->body == m ? look->worn : worn_now(v); carry::clean(w);   /* a car just made still says its factory parts: that went into the list, and the restart after that brought the car without its paint and upgrades (28 Dec 2026) */ if (k && k->body == m && k->worn == w) return; const bool fresh = !k || k->body != m;
     if (!k) { kept.push_back({}); k = &kept.back(); k->tie = t; k->base = base; } k->body = m; k->worn = std::move(w); save_kept(); if (fresh) say("your own car " + guid_text(t) + (is_stock(m) ? ": the game's body is remembered" : ": this body is remembered"));
 }
 // "Original Jugular" is a newly made Jugular with whatever the game puts on it: a kit, a bumper or stripes the player had bought were gone after a look at one of our bodies (28 Dec 2026).
@@ -74,7 +74,7 @@ uint32_t place_of(uint32_t item) { const auto f = reinterpret_cast<uint32_t (*)(
 struct First { NativeHandle car; Parts want; int tries = 0; double wait = 0; } first_check;
 int put_first(NativeHandle v, const Parts& want, bool all) {   // all: at once after the car was made; else only what is still missing and nothing else puts on
     if (want.empty()) return 0; const Parts now = parts_on(v); if (now.empty()) return 0; int on = 0, off = 0; const auto has = [](const Parts& p, uint32_t i) { return std::find(p.begin(), p.end(), i) != p.end(); };
-    const auto others = [&](uint32_t s) { return s == kTracker || s == 0xa622a940 || s == 0xa239ac32 || std::find(std::begin(kSlots), std::end(kSlots), s) != std::end(kSlots) || std::find(std::begin(kUpgrades), std::end(kUpgrades), s) != std::end(kUpgrades); };   // these have their own rules
+    const auto others = [&](uint32_t s) { return s == kTracker || s == 0xa622a940 || s == 0xa239ac32 || std::find(std::begin(kSlots), std::end(kSlots), s) != std::end(kSlots) || std::find(std::begin(kUpgrades), std::end(kUpgrades), s) != std::end(kUpgrades) || carry::extra(s); };   // these have their own rules
     Parts places; for (auto i : want) places.push_back(place_of(i));
     for (auto i : now) if (const auto s = place_of(i); s && !has(want, i) && !has(places, s) && !others(s)) { inv.call<void>(h::SET_VEHICLE_MOD_REMOVE, v, i); ++off; }
     for (size_t k = 0; k < want.size(); ++k) if (places[k] && !has(now, want[k]) && places[k] != kTracker && (all || !others(places[k]))) { inv.call<void>(h::SET_VEHICLE_MOD_ADD, v, want[k], false); ++on; }
@@ -87,7 +87,8 @@ void kept_before(NativeHandle v, uint64_t now, uint64_t m, const Kept* look) {  
     moving = v.valid() ? tie_of(v) : Tie{}; moving_base = v.valid() ? base_of_car(v, now) : 0; moving_look = nullptr; if (!look) return; moving_copy = *look; moving_look = &moving_copy;
     if (look->body != m) return; const auto of = [&](uint32_t s) { for (const auto& [slot, item] : look->worn) if (slot == s) return item; return 0u; };
     for (size_t i = 0; i < std::size(kSlots); ++i) paint[i] = of(kSlots[i]);
-    upgrades.clear(); for (auto s : kUpgrades) if (const auto i = of(s)) upgrades.push_back({s, i, 0, 1});
+    upgrades.clear(); for (auto s : kUpgrades) if (const auto i = of(s); i && !carry::never_sold(i)) upgrades.push_back({s, i, 0, 1});
+    extras = carry::extras(extras, &look->worn);
 }
 // A registered car keeps three more things (27 Dec 2026): its serial number (note 0x45EEBD7D, the item has the same one: without it the shops call the car unregistered), its ID (identity.hpp: without it the game makes "its" car again next to ours) and its plate.
 constexpr int32_t kSerial = 0x45EEBD7D; constexpr uint64_t kNoteOn = 0xCB9B2320262E3240ULL, kNoteGet = 0x889D0264BB249D8DULL, kNoteSet = 0xAD59F6F01770B280ULL;   // DECOR_EXIST_ON, DECOR_GET_INT, DECOR_SET_INT
@@ -118,6 +119,14 @@ void right_plate(NativeHandle c, const Kept& k) {
     std::string now; if (!sc::read_vehicle_plate_text(c, now) || now.empty()) return; if (plated.size() > 100) plated.erase(plated.begin()); plated.push_back({c, rcb::entity_of(c)});
     if (now == k.plate || !own_text(c)) return; plate = {c, k.plate, 4, .1}; say(std::format("the plate of your own car is put right: '{}' > '{}'", now, k.plate));
 }
+double kept_clock = 0; carry::Settle settle;
+uint64_t car_key(NativeHandle v) { uint32_t id = 0; const auto e = rcb::entity_of(v); if (e) rd(e + 0x9C, id); return static_cast<uint64_t>(e) << 16 ^ id; }   // the thing in the world: a car that is called back is another one
+uint64_t tie_key(const Tie& t) { return uint64_t(t.g[2]) << 32 | t.g[3]; }
+bool put_noted(NativeHandle v, const Kept& k) {   // true: this car was made a moment ago, its list is not written yet (carry.hpp)
+    if (!settle.open(car_key(v), tie_key(k.tie), kept_clock)) return false; const auto wears = [&](uint32_t s) { return worn(v, s); }; std::string t;
+    const auto put = [&](const auto& places) { for (const auto& [slot, item] : carry::missing(k.worn, places, wears)) { inv.call<void>(h::SET_VEHICLE_MOD_ADD, v, item, false); t += std::format(" {:08x}:{:x}", slot, item); } };
+    put(kUpgrades); put(carry::kExtra); if (!t.empty()) say("your own car " + guid_text(k.tie) + ": put back what was bought:" + t); return true;
+}
 void kept_after(NativeHandle& made, NativeHandle& old, uint64_t m) {   // step(): the new car stands. Afterwards made and old can have each other's ID
     if (origins.size() > 200) origins.erase(origins.begin()); if (!old.valid()) return; carry_plate(old, made); bool tied = false; if (std::any_of(asked.begin(), asked.end(), [&](const auto& a) { return same(a, old); })) asked.push_back(made);
     if (moving.good()) { tie_to(old, moving.id, nullptr); tie_to(made, moving.id, moving.g); const auto t = tie_of(made); tied = t.is(moving) && t.good();
@@ -125,13 +134,15 @@ void kept_after(NativeHandle& made, NativeHandle& old, uint64_t m) {   // step()
             if (inv.call<bool>(kNoteOn, old, kSerial)) { const auto n = inv.call<int32_t>(kNoteGet, old, kSerial), other = inv.call<bool>(kNoteOn, made, kSerial) ? inv.call<int32_t>(kNoteGet, made, kSerial) : 0; inv.call<bool>(kNoteSet, made, kSerial, n); inv.call<bool>(kNoteSet, old, kSerial, other); }
             rcb::owned::marks(inv, made);
             if (const int e = rcb::identity::exchange(old, made)) say("the new car could not take over the ID of the old one, code " + std::to_string(e)); else { std::swap(old, made); plate.car = made; if (first_check.tries) first_check.car = made; if (fitted.valid()) fitted = made; }
-            kept_put(made, m, moving, moving_base, moving_look); if (auto* k = kept_of(moving)) { if (k->first != moving_first) { k->first = moving_first; save_kept(); } if (plate.tries) note_plate(*k); plated.push_back({made, rcb::entity_of(made)}); }
+            kept_put(made, m, moving, moving_base, moving_look); if (auto* k = kept_of(moving)) { if (k->first != moving_first) { k->first = moving_first; save_kept(); } if (plate.tries) note_plate(*k); plated.push_back({made, rcb::entity_of(made)}); settle.known(car_key(made)); }
         } else { tie_to(old, moving.id, moving.g); say("your own car " + guid_text(moving) + ": the new car could not be tied to it"); } }
     std::erase_if(origins, [&](const auto& o) { return same(o.car, made); }); origins.push_back({made, moving_base, tied, false, moving_first});
 }
 void kept_mine(NativeHandle v, uint64_t mine) {   // the car I sit in: is it registered, and what does it wear?
     if (!mine || family_of(mine) < 0) return; const auto t = tie_of(v); if (!t.good()) return; const auto* k = kept_of(t); if (k ? k->body != mine : is_stock(mine)) return;   // another body than in the list: the game made it, kept_back() changes it
-    if (k && rcb::owned::inside) return;   // in a shop the car also wears what is only looked at: that is written down outside
+    if (rcb::owned::inside || shop_visit) { settle.in_shop(tie_key(t), kept_clock); settle.known(car_key(v)); if (k) return; }   // in a shop the car also wears what is only looked at, and just after it the parts that stand in for our rows: that is written down later
+    else if (k && put_noted(v, *k)) return;
+    else for (const auto s : carry::kSignPlaces) if (const auto i = uint32_t(worn(v, s)); carry::never_sold(i)) { inv.call<void>(h::SET_VEHICLE_MOD_REMOVE, v, i); say(std::format("a part of a shop row was left on the car: {:08x} is taken off", i)); }
     kept_put(v, mine, t, base_of_car(v, mine));
     if (auto* k = kept_of(t); k && k->first.empty()) for (const auto& o : origins) if (same(o.car, v) && !o.first.empty()) { k->first = o.first; save_kept(); say(std::format("its {} original parts are remembered too", o.first.size())); break; }   // changed first, registered afterwards (28 Dec 2026)
 }
@@ -140,7 +151,7 @@ void kept_far() {   // left far behind: the game may put it away, as it does wit
     for (auto& o : origins) if (o.tied && !o.let && !same(o.car, v)) { if (!exists(o.car)) { o.let = true; continue; } const auto c = inv.call<vise::Vec3>(h::GET_ENTITY_COORDS, o.car, true);
         if (std::hypot(c.x - p.x, c.y - p.y) > 250.f && !anyone_in(o.car)) { natives::AlignedHandle a(o.car); inv.call<void>(0xBE729DC69D64058BULL, &a); o.let = true; say("your own car was left behind: the game may put it away"); } }
 }
-struct Later { std::string id; double at; }; std::vector<Later> later; double kept_clock = 0;   // cars that got their body back a moment ago: not again at once
+struct Later { std::string id; double at; }; std::vector<Later> later;   // cars that got their body back a moment ago: not again at once
 NativeHandle seated() { const auto v = car(); return v.valid() && inv.call<bool>(0x124601077D955A79ULL, player()) ? v : NativeHandle{}; }   // car() is still the last car after getting out; IS_PED_SITTING_IN_ANY_VEHICLE(ped) -> bool
 struct OnlyOne { std::string id; NativeHandle car; double since, last; }; std::vector<OnlyOne> only_one;   // the car that was there first for each registered car
 void kept_single(NativeHandle c, const Tie& t) {   // Scooter Bros makes a new car and leaves the old one where it stood (27 Dec 2026): only one may stay
@@ -155,7 +166,7 @@ void kept_single(NativeHandle c, const Tie& t) {   // Scooter Bros makes a new c
     say("your own car " + id + " was called back: " + (rcb::remove_car(d) ? "the one left behind is gone" : "the one left behind stays"));
 }
 bool kept_back(NativeHandle c) {   // a game car close by: is it one of the list, made again by the game?
-    if (!exists(c)) return false; const auto t = tie_of(c); auto* k = kept_of(t); if (!k || doomed.valid()) return false; const auto v = seated(); if (inv.call<uint64_t>(h::GET_ENTITY_MODEL, c) == k->body) { kept_single(c, t); right_plate(c, *k); if (!rcb::owned::inside) air_right(c, k->body, same(c, v)); return false; } const auto id = guid_text(t);
+    if (!exists(c)) return false; const auto t = tie_of(c); auto* k = kept_of(t); if (!k || doomed.valid()) return false; const auto v = seated(); if (inv.call<uint64_t>(h::GET_ENTITY_MODEL, c) == k->body) { kept_single(c, t); right_plate(c, *k); if (!rcb::owned::inside && !shop_visit) put_noted(c, *k); if (!rcb::owned::inside) air_right(c, k->body, same(c, v)); return false; } const auto id = guid_text(t);
     if (v.valid() && !same(c, v) && tie_of(v).is(t)) return false;   // I sit in the right one
     std::erase_if(later, [](const auto& l) { return l.at < kept_clock; }); if (std::any_of(later.begin(), later.end(), [&](const auto& l) { return l.id == id; })) return false;
     { const auto a = inv.call<vise::Vec3>(h::GET_ENTITY_COORDS, c, true), p = inv.call<vise::Vec3>(h::GET_ENTITY_COORDS, player(), true); if (std::hypot(a.x - p.x, a.y - p.y) > 120.f) return false; }   // far away: when I come near

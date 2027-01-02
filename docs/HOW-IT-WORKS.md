@@ -10,7 +10,7 @@ Everything here was found with game version 1.0.2.1 and LMB 0.9.1. Addresses in 
    `bodyonly.py` (cut out the body) > `lampfix.py`, `lampauto.py`, `lampbright.py` > `closeholes.py` > liveries and logos > `lightglass.py` (lamps, windows, seats) > `moving_parts.py` (doors, hood, trunk) > `closeholes.py --panels`, then `--bays` > `refit.py`, `lampskin.py`, `platefit.py`, `seatfit.py` > the model's rims.
 4. **Compile.** `forge.py compile` makes the game files, on the base of one car of the game, the '77 Phoenix.
 5. **Start files.** `forge.py stage` adds all cars to a changed copy of the game's start package. The game folder stays as it is.
-6. **Install.** `tolmb.py install` copies the set, our runtime and the plugin into LMB. The runtime gives the game the changed start files, so that it knows the new models from the beginning.
+6. **Install.** `launcher/runners.py install` copies the set, our start-up part and the plugin into the runner (LMB: through `tolmb.py`, with our runtime). The start-up part or the runtime gives the game the changed start files, so that it knows the new models from the beginning.
 7. **In the game.** The plugin puts the page "Variants" into the mod shop and changes the player's car to the new model.
 
 ## Things that cost us time

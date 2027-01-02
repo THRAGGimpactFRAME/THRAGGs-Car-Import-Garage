@@ -19,7 +19,7 @@ def glass(): m=pr("glass",want=r"whole windows:([ \d]*)\|"); return m[1].split()
 def health(): m=pr("health",want=r"^body (\S+) engine (\S+)"); return (float(m[1]),float(m[2])) if m else (-1,-1)
 def shot(n):   # RCB_SHOT set: the Tequila copy
     if str(ROOT/"tools/scripts") not in sys.path: sys.path.insert(0,str(ROOT/"tools/scripts"))
-    import fastshot; fastshot.shot("tequila-copy\\native" if os.environ.get("RCB_SHOT") else "RealCarBodies\\build\\main\\rehearsal",str(ROOT/f"tools/logs/check/{n}.png"))
+    import fastshot; fastshot.shot({"1":"tequila-copy\\native"}.get(os.environ["RCB_SHOT"],os.environ["RCB_SHOT"]) if os.environ.get("RCB_SHOT") else "RealCarBodies\\build\\main\\rehearsal",str(ROOT/f"tools/logs/check/{n}.png"))
 def start(v):
     """whole car, at the mark, standing still"""
     pr("mend"); a=where(); 

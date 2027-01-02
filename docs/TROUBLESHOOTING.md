@@ -12,7 +12,9 @@ Nothing here helps? Open a [bug report](../../../issues/new/choose). [CONTRIBUTI
 | Page "Logs" in the launcher | The last builds, in plain words |
 | `tools/logs/` in the project | The technical text of each build step, `launcher-error.log`, `launcher-crash.log` |
 
-On LMB the plugin is in `bin/plugins`, on Tequila in `native/plugins`.
+On LMB and CNF the plugin is in `bin/plugins`, on Tequila in `native/plugins`.
+
+"Report a bug" at the bottom left of the launcher collects the useful lines and takes names and folders out.
 
 ## Before you update a runner
 
@@ -51,7 +53,7 @@ Better still: wait until this project says that it fits the new version.
 | The shop says it won't service vehicles with standard trackers | A rule of the game | Register the car at a Pay 'n' Spray first |
 | The place to register is locked | Your storage is full | Make a place free |
 | "No preview" on the page Variants | Windows has less than 400 MB of memory left to give | Close other programs. Buying works without the preview. |
-| The person in the back seat gets out when the body changes | Our bodies have two seats | This is on purpose. If somebody gets stuck instead, you have an older build of the plugin. |
+| The person in the back seat gets out when the body changes | The new body has no seats in the back | This is on purpose. If somebody gets stuck instead, you have an older build of the plugin. |
 | The car is grey and very simple | The game fell back to its simplest shape. Seen with broken joints or dents of an old build. | Build the car again |
 | Windows never break | A trainer option such as god mode, auto repair or an indestructible car is on | Switch it off |
 | The key for the roof and the turn signal does nothing | Kerosene can take the same button for its own window | Set "Pad Combo Window" to 0 in Kerosene |
@@ -75,8 +77,10 @@ Better still: wait until this project says that it fits the new version.
 | "All 100 places are taken" | The limit of car models | Take a car out of the game first |
 | "The game's start files are full" | All cars together are too large for the changed start file | Take a car out of the game |
 | "The game files changed since the first setup" | GTA VI was updated or repaired | Start the launcher again; it sets itself up once more. This project fits 1.0.2.1 only. |
-| "This LMB is not 0.9.1" | Another version of LMB | Use 0.9.1 |
-| The disk is too full | A build needs 2 GB, the first car about 8 GB on the disk with LMB | Make room |
+| Yellow or red under "Where I play" | This version of your runner was not tested, or something is missing | Read "What was checked". The tested versions are LMB 0.9.1, Tequila 1.1.0 and CNF 2.0. |
+| My car is larger than before | Cars are now built in real size | Page Size: "Small, as in earlier versions" |
+| The page Size shows no GTA VI car beside mine | This copy has no list of sizes | [SETUP.md, "Tables from the game"](../SETUP.md#tables-from-the-game) |
+| The disk is too full | A build needs 2 GB, the first car about 8 GB on the disk with your runner | Make room |
 | The build is refused because the game runs | Game and build can't run together | Close GTA VI |
 | The builder refuses the folder | The project is in a cloud folder or behind a link | Move it to a normal folder |
 | The model's rims are not offered, or the car gets rims of the game | The rims could not be cut out cleanly | Use rims of the game |
@@ -88,7 +92,7 @@ The game was seen using 11 to 22 GB. A build needs memory too. Close the game be
 
 ## Tequila
 
-- The launcher and the installer know only LMB. Install into LMB first, then use the script.
+- Choose it under "Where I play". Tequila was played with our own engine in it, see [SETUP.md, part 7](../SETUP.md#7-tequila-optional). With Tequila's own engine the cars were not played yet.
 - After every update of Tequila its own engine is back. See above.
 - The patch fits 1.1.0 only.
 - Long sessions on Tequila have not been tested.
@@ -109,7 +113,8 @@ The game was seen using 11 to 22 GB. A build needs memory too. Close the game be
 
 - After a very hard crash (seen at 30 m/s) a headlight can sit inside the body or stick out of the bent front.
 - Windows break sooner in hard crashes than on the game's cars.
-- Only the two front seats can be used.
+- On SUVs, the tailgate does not open any more after a hard crash, until the car is repaired.
+- On cars without rear doors only the two front seats can be used.
 - Rear windows don't roll down.
 - Fenders don't come off.
 - Colors, lamps and liveries count for all cars of a model.
@@ -122,6 +127,10 @@ The game was seen using 11 to 22 GB. A build needs memory too. Close the game be
 - A second PC. Everything was built and tested on one.
 - The installer on a PC without Python.
 - Handling, damage settings, materials and curated liveries: seen in the game on one or two cars only.
+- Bought in the mod shop, but not checked while driving: wheel tilt, engine power, top speed, grip, engine sound, tires that can't burst.
+- Part colors and the original paint after a restart of the game.
+- A person sitting in the back.
+- Runners other than LMB, Tequila and CNF ("Other runners", experimental), and CNF on a second PC.
 - Real convertibles, turn signals of cars in traffic, long drives with a gamepad, the horn.
 
 You can help with all of this: [CONTRIBUTING.md](../CONTRIBUTING.md).

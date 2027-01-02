@@ -8,7 +8,7 @@ BUILD = {"version", "package", "built", "built_from", "built_user", "built_by", 
 def settings(doc): return {k: v for k, v in doc.items() if k not in BUILD}
 TYPED = ("put-maker", "put-name", "put-year")      # text fields: they have an undo of their own too
 WHAT = dict(maker="the brand", name="the name", year="the year", host="the GTA 6 car", edits="colors and removed parts", fit="the wheels", rims="the first rims", own_rims="the rims", engine="the engine", look="lamps and colors", body="the body type", extras="optional parts", paint="the body color", ok="\"This is right\"",
-            rig="model parts and pivots", collisions="the collisions", destruction="the destruction", handling="the handling", upgrades="the upgrades", audio="the sound", lights="the lights", cockpit="cockpit and cameras", materials="the materials", curated="the curated liveries", finishes="the materials")
+            rig="model parts and pivots", collisions="the collisions", destruction="the destruction", handling="the handling", upgrades="the upgrades", audio="the sound", lights="the lights", stance="the stance", cockpit="cockpit and cameras", materials="the materials", curated="the curated liveries", finishes="the materials", partcolors="the part colors", size="the size", doors="the rear doors")
 def plain(step):
     """a step without what a saved ready-made car leaves out: parts and body choices on Auto, empty values. Reopened, the car is the same one"""
     d, *rest = json.loads(step)

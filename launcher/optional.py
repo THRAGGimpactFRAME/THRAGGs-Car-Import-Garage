@@ -11,7 +11,7 @@ class NameRow(PartRow):
     """a row without the colored dot: the tick stands in front of it"""
     def paintEvent(self, _):
         o = QStyleOptionButton(); self.initStyleOption(o); o.text = ""; q = QPainter(self); self.style().drawControl(QStyle.CE_PushButton, o, q, self); h = self.height(); f = QFont(self.font()); small = QFont(f); small.setPixelSize(12); q.setFont(small); w = q.fontMetrics().horizontalAdvance(self.state); q.setPen(QColor(self.tone)); q.drawText(QRectF(0, 0, self.width()-10, h), Qt.AlignVCenter | Qt.AlignRight, self.state)
-        q.setFont(f); q.setPen(QColor("#a4a6ad" if self.faint else "#e8e6e1")); q.drawText(QRectF(12, 0, self.width()-w-30, h), Qt.AlignVCenter | Qt.AlignLeft, q.fontMetrics().elidedText(self.name, Qt.ElideRight, self.width()-w-30))
+        q.setFont(f); q.setPen(QColor("#b6b8b4" if self.faint else "#f2f2ee")); q.drawText(QRectF(12, 0, self.width()-w-30, h), Qt.AlignVCenter | Qt.AlignLeft, q.fontMetrics().elidedText(self.name, Qt.ElideRight, self.width()-w-30))
 
 
 class Optional(Fold):
@@ -42,8 +42,8 @@ class Optional(Fold):
         if not d or not self.rows: return
         ask = {r["node"] for r in extras.doubtful(d, self.rows)}; now = extras.all_of(d, self.lines)
         for n, (t, b, _) in self.lines.items():
-            on, by = extras.is_on(d, n), now[n]["by"]; t.blockSignals(True); t.setChecked(on); t.blockSignals(False); b.set_state({"hand": "By hand", "old": "As before"}.get(by, "Auto")+(", not sure" if n in ask and by == "auto" else ""), UNSURE if n in ask else GOOD if by == "hand" else "#a4a6ad", not on)
-        self.set_more(f"{len(ask)} to check" if ask else f"{sum(extras.is_on(d, n) for n in self.lines)} of {len(self.lines)} on", UNSURE if ask else "#a4a6ad"); self.all.setEnabled(any(e["by"] != "auto" for e in now.values())); self.text()
+            on, by = extras.is_on(d, n), now[n]["by"]; t.blockSignals(True); t.setChecked(on); t.blockSignals(False); b.set_state({"hand": "By hand", "old": "As before"}.get(by, "Auto")+(", not sure" if n in ask and by == "auto" else ""), UNSURE if n in ask else GOOD if by == "hand" else "#b6b8b4", not on)
+        self.set_more(f"{len(ask)} to check" if ask else f"{sum(extras.is_on(d, n) for n in self.lines)} of {len(self.lines)} on", UNSURE if ask else "#b6b8b4"); self.all.setEnabled(any(e["by"] != "auto" for e in now.values())); self.text()
     # ---- one part ----
     def text(self):
         r = self.of(self.one); d = self.w.doc

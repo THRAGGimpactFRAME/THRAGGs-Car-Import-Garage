@@ -19,7 +19,7 @@ struct LiveCar { uint32_t ecs; uint64_t model; Wanted has; double seen; }; std::
 std::map<uint64_t, Wanted> built_as;             // the paint each piece of a model has from the maker of the car
 Wanted preview{}; bool preview_on = false; NativeHandle preview_car{};       // for the car in the shop; stays until what was bought is saved
 int8_t preview_fin[kZones]{}, preview_in[3]{};                               // finishes looked at or bought in the shop; below 0 = the saved one
-uint32_t kind_now(const ZoneSet& z, int k, const Wanted& built) { return z.kind[k] ? z.kind[k] : (1u << k) == kHawkEdge && z.kind[kHawkAt] ? z.kind[kHawkAt] : grille_start(z.model, k) ? grille_start(z.model, k) : built.kind[k]; }
+uint32_t kind_now(const ZoneSet& z, int k, const Wanted& built) { return z.kind[k] ? z.kind[k] : (1ull << k) == kHawkEdge && z.kind[kHawkAt] ? z.kind[kHawkAt] : grille_start(z.model, k) ? grille_start(z.model, k) : built.kind[k]; }
 bool part_color(uintptr_t game, uintptr_t e, int part, uint32_t rgb, uint32_t like) {   // a plain paint in exactly this color, or the finish of another paint (like) under it
     static std::map<uint32_t, int> near_paint; const auto i = near_paint.find(rgb); int n = i != near_paint.end() ? i->second : near_paint[rgb] = tints::nearest(game, rgb); if (like) if (const int k = tints::find_paint(game, like); k >= 0) n = k; if (n < 0) return false;
     const auto f = [&](int k) -> uint32_t { const auto v = rgb >> k & 255; return tints::color_kind(game) == 2 ? tints::linear(v) : v; };
@@ -61,8 +61,8 @@ void live_colors(double dt) {
     std::erase_if(live_cars, [&](const LiveCar& l) { return now_t - l.seen > 20; });
 }
 // tough|<model>|<doors that stay on>|<tyres>|<wheels>|<lamps>[|<body>|<engine>]   (launcher, page "Destruction"): what cannot come off or burst on this car
-// Doors, one bit each: front left, front right, rear left, rear right, hood, trunk. The game's numbers for them (its eDoorId; the native compares what it gets with the door's number as it is)
-constexpr int32_t kDoorNumbers[6] = {0, 5, 4, 9, 10, 11};
+// Doors, one bit each: front left, front right, rear left, rear right, hood, trunk. The game's numbers for them, the same as for opening a door (both natives look them up with VehicleDoor_FindById; seen in the game 1 Jan 2027)
+constexpr int32_t kDoorNumbers[6] = {0, 2, 1, 3, 4, 5};
 struct Tough { int stay, tyres, wheels, lamps; float body, engine; }; std::map<uint64_t, Tough> toughness;
 bool tough_row(const std::vector<std::string>& c) {
     if (c.empty() || c[0] != "tough") return false; if (c.size() < 6) return true; const uint64_t m = std::strtoull(c[1].c_str(), nullptr, 16);
@@ -79,15 +79,18 @@ void keep_health(NativeHandle v, const Tough& t) {
         if (settle[k] > 0) { if (!--settle[k]) was[k] = now; continue; }   // what is set shows a moment later: without this wait one hit counted several times (30 Dec 2026)
         if (share[k] != 1.f && now < was[k] - .0005f) { inv.call<void>(kSet[k], v, std::clamp(was[k] - (was[k] - now) * share[k], 0.f, 1.f)); settle[k] = 4; } else was[k] = now; }
 }
+Tough tough_now(NativeHandle v, double dt);   // setup.inc: the line of the launcher, or what was chosen in the shop
 void keep_tough(double dt) {   // for the car I sit in, again and again: a repair or a fresh car forgets it
-    static double wait_t = 0; if (toughness.empty()) return; wait_t -= dt;
-    const auto v = car(); if (!v.valid()) return; const auto i = toughness.find(inv.call<uint64_t>(h::GET_ENTITY_MODEL, v)); if (i == toughness.end()) return; const auto& t = i->second;
+    static double wait_t = 0; static NativeHandle did_for{}; static Tough did{0, 0, 0, 0, 1.f, 1.f}; wait_t -= dt;
+    const auto v = car(); if (!v.valid()) return; const Tough t = tough_now(v, dt); if (!same(did_for, v)) { did_for = v; did = {0, 0, 0, 0, 1.f, 1.f}; wait_t = 0; }
+    const auto plain = [](const Tough& x) { return !x.stay && !x.tyres && !x.wheels && !x.lamps && x.body == 1.f && x.engine == 1.f; }; if (plain(t) && plain(did)) return;
     if (t.body != 1.f || t.engine != 1.f) keep_health(v, t); if (wait_t > 0) return; wait_t = 2.;
     static NativeHandle safe{}; const bool none = t.body <= 0 && t.engine <= 0; if (none || (safe.valid() && same(safe, v))) { inv.call<void>(0x46F179E0F2F92ADDULL, v, !none); inv.call<void>(0x17EEABE3B407ECE5ULL, v, !none); safe = none ? v : NativeHandle{}; }   // "No damage": SET_ENTITY_CAN_BE_DAMAGED, SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED
-    for (int d = 0; d < 6; ++d) if (t.stay >> d & 1) inv.call<void>(0xBDD07FB3F7E04629ULL, v, kDoorNumbers[d], false);   // SET_DOOR_ALLOWED_TO_BE_BROKEN_OFF
-    if (t.tyres) inv.call<void>(0xCAEF901A142F5B16ULL, v, false);   // SET_VEHICLE_TYRES_CAN_BURST
-    if (t.wheels) inv.call<void>(0xFD8A04887C6EC83BULL, v, false);   // SET_VEHICLE_WHEELS_CAN_BREAK
-    if (t.lamps) inv.call<void>(0xFD75FA0D36FC7AA1ULL, v, true);   // SET_VEHICLE_HAS_UNBREAKABLE_LIGHTS
+    for (int d = 0; d < 6; ++d) if ((t.stay | did.stay) >> d & 1) inv.call<void>(0xBDD07FB3F7E04629ULL, v, kDoorNumbers[d], !(t.stay >> d & 1));   // SET_DOOR_ALLOWED_TO_BE_BROKEN_OFF
+    if (t.tyres || did.tyres) inv.call<void>(0xCAEF901A142F5B16ULL, v, !t.tyres);   // SET_VEHICLE_TYRES_CAN_BURST
+    if (t.wheels || did.wheels) inv.call<void>(0xFD8A04887C6EC83BULL, v, !t.wheels);   // SET_VEHICLE_WHEELS_CAN_BREAK
+    if (t.lamps || did.lamps) inv.call<void>(0xFD75FA0D36FC7AA1ULL, v, t.lamps != 0);   // SET_VEHICLE_HAS_UNBREAKABLE_LIGHTS
+    did = t;   // what was on and is off now is taken back once (the shop can change it)
 }
 // All our bodies are built on the Phoenix, whose door windows start rolled down: close both once per car, when you are in it. After that they are yours.
 void close_windows(double dt) {

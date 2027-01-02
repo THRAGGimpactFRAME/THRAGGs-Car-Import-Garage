@@ -33,21 +33,24 @@ index a1f61a3..01d2847 100644
  `examples/kiri86/kiri86.glb` is the original model and its embedded textures by Daniel Zhabotinsky, [Kiri ’86 – Low poly model](https://sketchfab.com/3d-models/kiri-86-low-poly-model-5c17c582ef9549798f694b660feea42a), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This asset retains its own license alongside the GPL-3.0-only SDK. The GLB is unchanged; the accompanying Studio project contains Vehicle Forge configuration. Native conversion modifies the representation locally. See [asset attribution](examples/kiri86/README.md).
 diff --git a/compiler/axle_width.py b/compiler/axle_width.py
 new file mode 100644
-index 0000000..6b516de
+index 0000000..455c03e
 --- /dev/null
 +++ b/compiler/axle_width.py
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,49 @@
 +"""Own addition (RealCarBodies): each body its own axle width. Moves the camber joints, with wheel, hub and brake behind them, straight outward."""
 +import struct
 +import numpy as np
 +
 +
-+def widen(fragment, reference, out):
-+    """out: metres outward per side, (front, rear); negative = inward."""
++def widen(fragment, reference, out, along=(0., 0.)):
++    """out: metres outward per side, (front, rear); negative = inward. along: metres ahead, (front, rear), for a body in real size (real_size.py)."""
 +    from joint_pose import translate
 +    move = dict(zip(("lf", "rf", "lr", "rr"), (-out[0], out[0], -out[1], out[1])))
 +    if not all(abs(x) <= .15 for x in move.values()):
 +        raise ValueError("Axle width change above 15 cm a side")
++    ahead = dict(zip(("lf", "rf", "lr", "rr"), (along[0], along[0], along[1], along[1])))
++    if not all(abs(y) <= .45 for y in ahead.values()):
++        raise ValueError("Axle move above 45 cm along the car")
 +    v = fragment.v
 +    bones = reference["drawable"]["skeleton"]
 +    table = np.array([w["centre"] for w in reference["wheel_mounts"]])
@@ -61,16 +64,16 @@ index 0000000..6b516de
 +    for corner, dx in move.items():
 +        # not spacer_sus_* (the suspension animation puts it back while driving) and not sus_dw_classic_small_* (put back after any bump): seen 2026-12-25
 +        joint = "camber_"+corner
-+        targets[joint] = pivot[joint]+np.array([dx, 0, 0])
++        targets[joint] = pivot[joint]+np.array([dx, ahead[corner], 0])
 +    translate(fragment, bones, targets, allow_child=lambda parent, child: True)
 +    for j, w in enumerate(reference["wheel_mounts"]):   # physics: wheel and the brake before it
-+        dx = move[w["bone"][6:]]
++        dx, dy = move[w["bone"][6:]], ahead[w["bone"][6:]]
 +        for k in (-4, 0):
 +            at = 16*(hits[0]+8*j+k)
 +            x, y, z = struct.unpack_from("<3f", v, at)
 +            if abs(x-w["centre"][0]) > .06 or abs(y-w["centre"][1]) > .06:
 +                raise ValueError(f"Unexpected brake transform {w['bone']}: {x:.3f} {y:.3f} {z:.3f}")
-+            struct.pack_into("<f", v, at, x+dx)
++            struct.pack_into("<2f", v, at, x+dx, y+dy)
 +    # the suspension's own wheel table (lf, lr, rf, rr, four rows apart): after a hit the game puts the front wheels back to it
 +    c = {w["bone"][6:]: np.asarray(w["centre"], dtype=float) for w in reference["wheel_mounts"]}
 +    order = ("lf", "lr", "rf", "rr")
@@ -80,14 +83,15 @@ index 0000000..6b516de
 +        raise ValueError(f"Suspension wheel table not found ({len(found)})")
 +    for k, n in enumerate(order):
 +        at = 16*(found[0]+4*k)
-+        struct.pack_into("<f", v, at, struct.unpack_from("<f", v, at)[0]+move[n])
-+    print("Axles moved outward (mm a side): front %.0f, rear %.0f" % (out[0]*1000, out[1]*1000), flush=True)
++        x, y = struct.unpack_from("<2f", v, at)
++        struct.pack_into("<2f", v, at, x+move[n], y+ahead[n])
++    print("Axles moved outward (mm a side): front %.0f, rear %.0f; ahead: front %.0f, rear %.0f" % (out[0]*1000, out[1]*1000, along[0]*1000, along[1]*1000), flush=True)
 diff --git a/compiler/bound_cells.py b/compiler/bound_cells.py
 new file mode 100644
-index 0000000..e307710
+index 0000000..acbcd68
 --- /dev/null
 +++ b/compiler/bound_cells.py
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,177 @@
 +"""Own addition (RealCarBodies): the collision shapes on the dent cage, after they were fitted to this body.
 +The cage data (root+0xA0) hold a record of 8 bytes (cell, three 16 bit places in it, 0 to 1: never outside the cell) for every point of the shapes: +0xA0
 +the points, +0xB0 the shrunk ones, shared out by the rows of 48 bytes at +0x90 (+12 shape, +14 joint row, +0x20 count, +0x22 first). At the first dent the
@@ -199,7 +203,7 @@ index 0000000..e307710
 +
 +def shift(grid, P, cells, more):
 +    """the smallest move (R, t: P@R+t, a turn of at most TURN) that brings the whole shape into the cage, as far as it goes"""
-+    best = (np.inf, np.eye(3), np.zeros(3)); high = max(P[:, 2].max()-grid.points[:, 2].max(), 0)
++    best = (np.inf, np.eye(3), np.zeros(3)); high = max(P[:, 2].max()-grid.top, 0)
 +    for turn, z in ((False, 0.), (True, 0.), (True, -high-.03), (True, -high-.12)):
 +        R, t, last = np.eye(3), np.array([0, 0, z]), 0
 +        for step in range(40):
@@ -224,6 +228,7 @@ index 0000000..e307710
 +    if v[s.r+2] & BIT: v[s.r+2] &= 255-BIT; v[s.r+0x138:s.r+0x140] = bytes(8)                  # from the first try of 2026-12-29
 +    grid = Cage.__new__(Cage); grid.points, grid.cells, grid.box = s.points, s.cells, s.box; done = []
 +    size, start = s.u16(f.ptr(s.r+0x30)+8, 2); body = np.arange(start, start+size)
++    grid.top = s.points[s.cells[body]][:, :, 2].max()          # the top of the body's cage, as the game made it: other parts may stand higher (part_cages.py)
 +    for name, first, n, a, m, cells in s.rows:
 +        measured = name.startswith(MEASURED); real = s.shape(a, 0xB0, n, m); small = s.shape(a, 0x78, n, m); R, t = np.eye(3), np.zeros(3); snapped, worst, top = 0, 0., 0.
 +        q, rec = s.records(0xA0, first, n)
@@ -265,7 +270,7 @@ index 0000000..e307710
 +    now = max((x[3] for x in first_dent(f) if x[0].startswith(MEASURED)), default=0.); low = [f"{name} {np.linalg.norm(t)*100:.0f} cm"+(f", {k} points moved up to {w*100:.0f} cm" if k else "") for name, _, t, k, w, _ in done if np.linalg.norm(t) > .005 or k]
 +    return f"Dent cage, shapes: {len(done)} follow this body now; windows and doors bend {before:.3f} -> {now:.4f} at the first dent"+("; taken lower in the cage: "+", ".join(low) if low else "")
 diff --git a/compiler/complex_drawable.py b/compiler/complex_drawable.py
-index 3265167..44c031b 100644
+index 3265167..0319a0b 100644
 --- a/compiler/complex_drawable.py
 +++ b/compiler/complex_drawable.py
 @@ -1,7 +1,9 @@
@@ -279,7 +284,16 @@ index 3265167..44c031b 100644
  from meshlet_buffer import encode_meshlets
  from position_buffer import encode_positions
  from reference_fragment import append, VIRTUAL, PHYSICAL
-@@ -117,11 +119,167 @@ def material_uv(material, streams):
+@@ -47,6 +49,8 @@ def scene_instances(doc, config, reference, *, placement_only=False, with_nodes=
+     instances,anchors=scene_nodes(doc,config)
+     mounts={m["bone"][6:]:m["centre"] for m in reference["wheel_mounts"]}
+     target={k:(x,z,-y) for k,(x,y,z) in mounts.items() if k in anchors}
++    if config.get("axle_at"):        # RealCarBodies: real size, the axles where the body has them (real_size.py)
++        target={k:(x,z,-config["axle_at"][k[1]=="r"]) for k,(x,z,_) in target.items()}
+     def delta(mapping,axis,left,right):
+         return sum(mapping[k][axis] for k in left)-sum(mapping[k][axis] for k in right)
+     track=delta(anchors,0,("lf","lr"),("rf","rr"))
+@@ -117,11 +121,167 @@ def material_uv(material, streams):
      if key not in streams:
          raise ValueError(f"{material.get('name')}: missing {key}")
      c, s = math.cos(angle), math.sin(angle)
@@ -448,7 +462,7 @@ index 3265167..44c031b 100644
      from panels import assignments, JOINTS
      bones={b["name"]:b["index"] for b in reference["drawable"]["skeleton"]}
      wheel_source = config.get("wheel_source", "imported")
-@@ -132,39 +290,68 @@ def parts(doc,data,config,reference,grid,lamps=None,led_slots=None,*,panel_secti
+@@ -132,39 +292,69 @@ def parts(doc,data,config,reference,grid,lamps=None,led_slots=None,*,panel_secti
      from seat_group import steering_instance
      steering=steering_instance(doc,config) if config.get("apply_seat_anchors") else None
      steering_node=steering[0] if steering is not None and "steeringwheel" in bones else None
@@ -463,6 +477,7 @@ index 3265167..44c031b 100644
 +            mesh=doc["meshes"][doc["nodes"][node]["mesh"]]
 +            indices=mesh.get("_source_primitives",range(len(mesh["primitives"])))
 +            for index,prim in zip(indices,mesh["primitives"],strict=True):
++                if grid == .08 and "material" in prim and (doc["materials"][prim["material"]].get("name") or "").startswith("vehicle_mesh livery weave "): continue   # colors: a see-through weave over the paint; the far template draws it solid
 +                role=selected.get((node,index))
 +                got=primitive_arrays(doc,data,prim)
 +                ready=got and fastmesh.placed(got[0],got[1],m,cof,det)
@@ -480,7 +495,7 @@ index 3265167..44c031b 100644
 +                    ns=[]
 +                    for n in normals:
 +                        a,b,c=(sum(cof[j][k]*n[j] for j in range(3))/det for k in range(3))
-+                        length=math.hypot(a,b,c)
++                        length=math.hypot(a,b,c) or 1.   # a corner without a direction (two faces back to back): left as it is, never a stop
 +                        ns.append((a/length,-c/length,b/length))
 +                    # from here on everything is an array
 +                    pts,ns,ix=np.array(pts,float),np.array(ns,float),np.array(ix,np.int64)
@@ -545,7 +560,7 @@ index 3265167..44c031b 100644
                  ix=[v for j in range(0,len(ix),3) for face in [tuple(remap[k] for k in ix[j:j+3])]
                      if len(set(face))==3 for v in face]
              binding = "wheel_"+corner if corner else "steeringwheel" if node==steering_node and not role else "chassis"
-@@ -172,7 +359,7 @@ def parts(doc,data,config,reference,grid,lamps=None,led_slots=None,*,panel_secti
+@@ -172,7 +362,7 @@ def parts(doc,data,config,reference,grid,lamps=None,led_slots=None,*,panel_secti
                  binding=JOINTS[role]
                  if binding not in bones:
                      raise ValueError(f"{role} needs joint {binding}")
@@ -554,7 +569,7 @@ index 3265167..44c031b 100644
                  if simplified_away:
                      # Keep small trim such as a handle attached to its panel.
                      # A whole panel lost to simplification is still a fit error.
-@@ -182,27 +369,82 @@ def parts(doc,data,config,reference,grid,lamps=None,led_slots=None,*,panel_secti
+@@ -182,27 +372,82 @@ def parts(doc,data,config,reference,grid,lamps=None,led_slots=None,*,panel_secti
                  component = config["wheels"][corner].get("material_bones", {}).get(str(prim["material"]))
                  if component is not None:
                      binding = component + "_" + corner
@@ -645,7 +660,7 @@ index 3265167..44c031b 100644
      def __init__(self,f,slot_base):
          self.f=f;self.slot_base=slot_base
          self.deformation=None
-@@ -230,18 +472,42 @@ class DrawableWriter:
+@@ -230,18 +475,42 @@ class DrawableWriter:
          desc=f.clone(template,80)
          f.link(desc+40,f.clone(f.ptr(template+40),32))
          struct.pack_into("<I",f.v,desc+8,len(data)//4)
@@ -696,7 +711,7 @@ index 3265167..44c031b 100644
          joint_width=max(self.channels[8][1],2 if bone>255 else 1)
          payload={0:packed,2:normal,11:tangent,8:bone.to_bytes(joint_width,"little")*count}
          if bone in self.joint_deformation:
-@@ -250,17 +516,24 @@ class DrawableWriter:
+@@ -250,17 +519,24 @@ class DrawableWriter:
          elif self.deformation is not None:
              from donor_deformation import transfer
              payload[17]=transfer(self.deformation,bone,pts)
@@ -722,7 +737,7 @@ index 3265167..44c031b 100644
          for slot,(ch,width,fmt,default) in self.channels.items():
              if slot in promoted_uv:
                  width,fmt=8,0x42
-@@ -273,14 +546,17 @@ class DrawableWriter:
+@@ -273,14 +549,17 @@ class DrawableWriter:
              raw=payload.get(slot)
              if raw is None:raw=default*count
              if len(raw)!=width*count:raise ValueError("stream width disagreement")
@@ -742,7 +757,7 @@ index 3265167..44c031b 100644
          holder=f.clone(self.holder,16);f.link(holder,ib)
          groups,faces,entries=struct.unpack_from("<III",indices)
          struct.pack_into("<HHI",f.v,holder+8,groups&65535,faces,entries<<8|f.v[holder+12])
-@@ -290,11 +566,12 @@ class DrawableWriter:
+@@ -290,11 +569,12 @@ class DrawableWriter:
          while digest in self.digests:digest=(digest+1)&0xffffffffffffffff
          self.digests.add(digest)
          struct.pack_into("<Q",f.v,geom+48,digest)
@@ -757,7 +772,7 @@ index 3265167..44c031b 100644
          return VIRTUAL+g,self.slot_base+slot,b,bone
  
      def level_data(self,sections, *, include_root=False):
-@@ -308,7 +585,7 @@ class DrawableWriter:
+@@ -308,7 +588,7 @@ class DrawableWriter:
          if palette_count != self.skeleton_count or palette_count % 256 != f.v[model+48]:
              raise ValueError("unsupported reference skeleton palette")
          masks=b"".join(j if isinstance(j,bytes) else
@@ -766,7 +781,7 @@ index 3265167..44c031b 100644
                         for j in section_bones)
          f.link(model+40,append(f.v,masks))
          f.link(model+8,append(f.v,struct.pack("<"+"Q"*count,*geometry)))
-@@ -346,6 +623,7 @@ class DrawableWriter:
+@@ -346,6 +626,7 @@ class DrawableWriter:
              extra=retain(f,donor,windows,skeleton)
          self.window_slots={}
          bounds_by_level=[]
@@ -774,7 +789,7 @@ index 3265167..44c031b 100644
          for lod in range(4):
              at=f.draw+80+8*lod
              if struct.unpack_from("<Q",f.v,at)[0]:
-@@ -360,7 +638,9 @@ class DrawableWriter:
+@@ -360,7 +641,9 @@ class DrawableWriter:
                  if steering is not None and "steeringwheel" in bones and 17 in self.channels:
                      from donor_deformation import steering_binding
                      self.joint_deformation.update(steering_binding(f,lod,donor,skeleton))
@@ -1177,10 +1192,10 @@ index b859576..f8aba48 100644
      blocks=directory(body)
 diff --git a/compiler/joint_cells.py b/compiler/joint_cells.py
 new file mode 100644
-index 0000000..ae82c21
+index 0000000..de30ff9
 --- /dev/null
 +++ b/compiler/joint_cells.py
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,185 @@
 +"""Own addition (RealCarBodies): the place of each joint on the dent cage, after joints were moved to the hinges, lamps, seats ... of this body.
 +The base file holds one record of 48 bytes for each joint: +8 cell of the cage (0xffff: none, the joint follows its parent), +10 three 16 bit
 +numbers: where in that cell, +16 the place in the car. joint_pose and the others bring +16 up to date, not the cell. As soon as the game works out
@@ -1196,6 +1211,7 @@ index 0000000..ae82c21
 +LOOSE_FAR = .02                                                # one that only hangs on a door (mirror, handle, window): better 2 cm off after a crash than no cell
 +WINDOW_FAR = .5                                                # the joints that slide the front door windows always get the nearest cell of their own door (see settle)
 +WINDOWS = ("window_lf_mover", "window_rf_mover")
++ROOTS = ("boot", "bonnet", "door_dside_r", "door_pside_r")      # joints that may take a cell of their own part of the cage
 +
 +
 +def families(cage):
@@ -1256,13 +1272,15 @@ index 0000000..ae82c21
 +        if gap <= NEAR: continue
 +        if family is None: family = families(cage); order = {x: i for i, x in enumerate(sorted(set(family.tolist())))}
 +        if not np.isfinite(gap) or struct.unpack_from("<H", v, at+4)[0] != order[family[cell]] or not v[at] & 1: done[j] = gap, gap, "left"; continue
-+        best = None
-+        for how, group in (("own", family[cell]), ("body", family[0]))[:1 if j in panes else 2]:
++        name = _name(f, f.ptr(f.ptr(f.draw+24)+40), j); limit = LOOSE_FAR if name.startswith("door_") else FAR   # a door's hinge a little outside the cage (a wide car): a cell up to 2 cm off, without one it stays shut after a crash
++        best = None; ways = [("own", family[cell]), ("body", family[0])]; part = struct.unpack_from("<H", v, at+6)[0]
++        if part != 0xffff and name in ROOTS and cage.parts[part][10] != 0xffff: ways.append(("part", family[cage.parts[cage.parts[part][10]][5]]))   # a lid or rear door outside the body's cage: in its own (part_cages.py)
++        for how, group in ways[:1 if j in panes else 3]:
 +            k, u, left = cage.locate(goal[None], np.flatnonzero(family == group))
 +            if best is None or left[0] < best[1]-.002: best = how, float(left[0]), int(k[0]), np.clip(u[0], 0, 1)
-+            if best[1] <= FAR: break
++            if best[1] <= limit: break
 +        how, left, k, u = best
-+        if left > (WINDOW_FAR if j in panes else LOOSE_FAR if v[at] == 3 and v[at+1] == 2 else FAR) and loose:
++        if left > (WINDOW_FAR if j in panes else LOOSE_FAR if v[at] == 3 and v[at+1] == 2 else limit) and loose:
 +            how, left = "parent", 0.; v[at] &= 0xfe; struct.pack_into("<6H", v, at+4, 0xffff, struct.unpack_from("<H", v, at+6)[0], 0xffff, 0, 0, 0)
 +            if v[at+1] == 0: v[at+1] = 2                       # as on every joint of the Phoenix without a cell
 +        else: struct.pack_into("<H", v, at+4, order[family[k]]); struct.pack_into("<4H", v, at+8, k, *(int(round(x)) for x in u*65535))
@@ -1329,7 +1347,8 @@ index 0000000..ae82c21
 +        has, _, parent, family, _, cell = struct.unpack_from("<BBHHHH", f.v, start+48*j); up = struct.unpack_from("<H", f.v, bones+80*j+70)[0]
 +        if parent != up and j: out.append(f"joint {j} names {parent} as its parent, not {up}")
 +        if (has & 1) != (cell != 0xffff) or (has & 1) != (family != 0xffff): out.append(f"joint {j} has half a dent cell")
-+    return out+[f"joint {j} follows joint {k}, which has no dent cell" for j, k in _open_ends(f)]
++    import part_cages                                                  # the cage's rest places, wherever the file says them
++    return out+[f"joint {j} follows joint {k}, which has no dent cell" for j, k in _open_ends(f)]+part_cages.copies(f)
 +
 +
 +def lone_plates(f):
@@ -1340,7 +1359,7 @@ index 0000000..ae82c21
 +    bones = f.ptr(f.ptr(f.draw+24)+40)
 +    for j in range(n):
 +        at = start+48*j; up = struct.unpack_from("<H", v, bones+80*j+70)[0]
-+        if _name(f, bones, j) in ("plate_r", "plate_f") and up not in (0, 0xffff) and v[at] & 1 and not v[start+48*up] & 1:
++        if _name(f, bones, j) in ("plate_r", "plate_f") and up not in (0, 0xffff) and v[at] & 1 and (not v[start+48*up] & 1 or struct.unpack_from("<H", v, start+48*up+4)[0]):   # a lid with a cell of its own part too
 +            v[at] = 2; v[at+1] = 0; struct.pack_into("<6H", v, at+4, 0xffff, 0xffff, 0xffff, 0, 0, 0); done.append(j)
 +    return done
 +
@@ -1348,6 +1367,7 @@ index 0000000..ae82c21
 +def report(done):
 +    if not done: return "Dents: every joint is on its place of the cage"
 +    n = lambda w: [j for j, x in done.items() if x[2] == w]
++    if n("part"): print(f"Dents: joints {n('part')} have their cell in their own part of the cage", flush=True)
 +    return (f"Dents: {len(done)} joints put on their new place of the cage (farthest {1000*max(x[0] for x in done.values()):.0f} mm): {len(n('own'))} in their own part, {len(n('body'))} in the body, "
 +            f"{len(n('parent'))} follow their parent {n('parent')}, {len(n('left'))} unknown and left as they were {n('left')}; farthest left {1000*max(x[1] for x in done.values()):.0f} mm")
 +
@@ -1355,9 +1375,10 @@ index 0000000..ae82c21
 +def last_step(f, donor):
 +    """for the builder: never stops a car, says what happened"""
 +    from moving_parts import cage
++    import part_cages
 +    keep = bytes(f.v)
 +    try:
-+        relink(f); done = report(settle(f, cage(donor))); tied = tie(f); plates = lone_plates(f)
++        relink(f); done = report(settle(f, part_cages.of_file(f, cage(donor)))); tied = tie(f); plates = lone_plates(f)
 +        return done+("; the license plate stays on its lid" if plates else "")+(f"; joints {tied} follow nobody and dent with the points of the cage" if tied else "")
 +    except Exception as e: f.v[:] = keep; return f"Note: the joints keep their old place on the dent cage: {type(e).__name__} {e}"
 diff --git a/compiler/joint_pose.py b/compiler/joint_pose.py
@@ -2415,10 +2436,10 @@ index 0000000..6d669c4
 +    return stages
 diff --git a/compiler/more_glass.py b/compiler/more_glass.py
 new file mode 100644
-index 0000000..028eec4
+index 0000000..d2c51f7
 --- /dev/null
 +++ b/compiler/more_glass.py
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,223 @@
 +"""Rear door windows that break like the front ones. The Phoenix has two doors, so its files hold four breakable windows. The game itself knows
 +window_lr and window_rr (its windows 2 and 3), it only needs the parts. They are made of things our bodies do not use:
 +
@@ -2438,6 +2459,12 @@ index 0000000..028eec4
 +
 +REAR = {"window_lr": dict(role="door_left_rear", child=48, joint="deform_skinbone_008", group="exhaust_pipe_lr", like="window_lf"),
 +        "window_rr": dict(role="door_right_rear", child=49, joint="deform_skinbone_006", group="exhaust_pipe_rr", like="window_rf")}
++def table(moving):
++    """with real rear doors (rear_doors.py) the window joint of a rear door hangs on the door's joint, as the front windows do: the game turns it itself"""
++    if not moving.get("real_doors"): return REAR
++    return {n: dict(r, joint={"window_lr": "sunvisor_l", "window_rr": "sunvisor_r"}[n]) for n, r in REAR.items()}
++
++
 +SMALLEST = (.25, .15)                                       # length and height of a pane, metres: less is a lamp or a trim
 +
 +
@@ -2531,9 +2558,10 @@ index 0000000..028eec4
 +    z = np.asarray(P, float)[:, 2]; return pane[:, 2].min()-.03 <= (z.min()+z.max())/2 <= pane[:, 2].max()+.03
 +
 +
-+def ways(found, bones, extra):
++def ways(found, bones, extra, rear=None):
 +    """{joint of a rear door: (number of its pane, joint of its pane, its points)}"""
-+    return {bones[extra[REAR[n]["role"]]["joint"]]: (REAR[n]["child"], bones[REAR[n]["joint"]], P) for n, P in found.items()}
++    rear = rear or REAR
++    return {bones[extra[rear[n]["role"]]["joint"]]: (rear[n]["child"], bones[rear[n]["joint"]], P) for n, P in found.items()}
 +
 +
 +def joint_tag(name):
@@ -2584,24 +2612,25 @@ index 0000000..028eec4
 +    for s, row in enumerate(out): struct.pack_into("<II", v, table+8*s, *row)
 +
 +
-+def build(f, skeleton, groups, found, composite):
++def build(f, skeleton, groups, found, composite, rear=None):
 +    """makes the joints, groups and shapes of the rear windows; answers with the skeleton as it is now. After it panels.read_groups() has to be asked again"""
 +    from joint_pose import translate
 +    from metadata_control import hash32
 +    v = f.v; skeleton = copy.deepcopy(skeleton); by = {b["name"]: b for b in skeleton}; sk = f.ptr(f.draw+24); bones = f.ptr(sk+40)
 +    word = lambda at, fmt="H": struct.unpack_from("<"+fmt, v, at)[0]; parents = {b["parent"] for b in skeleton}; used = {g for g in groups}
-+    middle = {n: ((P.min(0)+P.max(0))/2).round(5) for n, P in found.items()}
++    middle = {n: ((P.min(0)+P.max(0))/2).round(5) for n, P in found.items()}; rear = rear or REAR
++    hangs = {by[x]["index"] for x in ("door_dside_r", "door_pside_r") if x in by} | {0}
 +    for n in found:
-+        b = by[REAR[n]["joint"]]
-+        if b["index"] > 255 or b["parent"] != 0 or b["index"] in parents or b["name"] in used: raise ValueError(f"{b['name']} is no spare joint")
-+    translate(f, skeleton, {REAR[n]["joint"]: p for n, p in middle.items()})
++        b = by[rear[n]["joint"]]
++        if b["index"] > 255 or b["parent"] not in hangs or b["index"] in parents or b["name"] in used: raise ValueError(f"{b['name']} is no spare joint")
++    translate(f, skeleton, {rear[n]["joint"]: p for n, p in middle.items()})
 +    n_ = word(sk+108); links = struct.unpack_from(f"<{len(v)//8}Q", v); inside = range(VIRTUAL, VIRTUAL+len(v)); ends = sorted({x-VIRTUAL for x in links if x in inside}); like = by["chassis_dummy"]["index"]
 +    for at in (8*i for i, x in enumerate(links[:-2]) if x in inside and links[i+1] == n_ | n_ << 16):      # one record for each joint: how it follows dents. The panes' joints stand still, the points of the glass dent with the body
 +        start = f.ptr(at); size = (next((e for e in ends if e > start), len(v))-start)//n_
 +        if size not in (8, 48): raise ValueError(f"Unexpected joint records of {size} bytes")
 +        for n in found:
-+            to = start+size*by[REAR[n]["joint"]]["index"]; k = min(size, 16); v[to:to+k] = v[start+size*like:start+size*like+k]
-+    rename(f, sk, {by[REAR[n]["joint"]]["index"]: n for n in found})
++            to = start+size*by[rear[n]["joint"]]["index"]; k = min(size, 16); v[to:to+k] = v[start+size*like:start+size*like+k]
++    rename(f, sk, {by[rear[n]["joint"]]["index"]: n for n in found})
 +
 +    table, children = f.ptr(32), f.ptr(40); g = {n: groups[n]["group"] for n in ("engineblock", "engine_fan_mesh", "exhaust_midsec_engineRev", "exhaust_pipe_lr", "exhaust_pipe_rr")}
 +    block, fan, pipe, left, right = g.values(); row = lambda k: struct.unpack_from("<9H", v, table+112*k+16)
@@ -2610,7 +2639,7 @@ index 0000000..028eec4
 +    for k in (left, right): struct.pack_into("<H", v, table+112*k+22, block)
 +    _, _, pointers, mats = composite(f); ends = [e for e in ends]+[len(v)]
 +    for n in found:
-+        r = REAR[n]; k = groups[r["group"]]["group"]; child, = groups[r["group"]]["children"]; source, = groups[r["like"]]["children"]; j = by[r["joint"]]["index"]
++        r = rear[n]; k = groups[r["group"]]["group"]; child, = groups[r["group"]]["children"]; source, = groups[r["like"]]["children"]; j = by[r["joint"]]["index"]
 +        if child != r["child"]: raise ValueError(f"Unexpected shape number {child} for {n}")
 +        struct.pack_into("<I", v, table+112*k+8, hash32(n)); struct.pack_into("<H", v, table+112*k+16, j)
 +        old = f.ptr(pointers+8*source); size = ends[int(np.searchsorted(ends, old, "right"))]-old; shape = deep_copy(f, old, size, ends)
@@ -2618,10 +2647,10 @@ index 0000000..028eec4
 +        struct.pack_into("<H", v, shape+0x12, child); f.link(pointers+8*child, shape)
 +        a, b = children+80*child, children+80*source; v[a:a+48] = v[b:b+48]; f.link(a+48, shape)
 +        v[mats+64*child:mats+64*child+64] = v[mats+64*source:mats+64*source+64]; struct.pack_into("<3f", v, mats+64*child+48, *middle[n])
-+    names = {REAR[n]["joint"]: n for n in found}
++    names = {rear[n]["joint"]: n for n in found}
 +    for b in skeleton:
 +        if b["name"] in names: b["name"] = names[b["name"]]; b["pivot"] = middle[b["name"]].tolist()
-+    print("Rear windows that break:", ", ".join(f"{n} on joint {by[REAR[n]['joint']]['index']} at {middle[n].round(3).tolist()}" for n in found), flush=True)
++    print("Rear windows that break:", ", ".join(f"{n} on joint {by[rear[n]['joint']]['index']} at {middle[n].round(3).tolist()}" for n in found), flush=True)
 +    return skeleton
 +
 +
@@ -2636,10 +2665,10 @@ index 0000000..028eec4
 +    struct.pack_into("<Q", v, GLASS_FIELD, VIRTUAL+append(v, block))
 diff --git a/compiler/moving_parts.py b/compiler/moving_parts.py
 new file mode 100644
-index 0000000..0df0eae
+index 0000000..c593299
 --- /dev/null
 +++ b/compiler/moving_parts.py
-@@ -0,0 +1,1042 @@
+@@ -0,0 +1,1258 @@
 +"""Own addition (RealCarBodies): doors, hood and trunk that open, dents, collision shapes that fit the body, windows that break.
 +Off unless the project's config has "moving_parts" (made by plan(), see below); bodies without it are built as before.
 +
@@ -2862,7 +2891,7 @@ index 0000000..0df0eae
 +    best = None
 +    for i in free:
 +        t, r = seen_box(seen.get((i, "top"))), seen_box(seen.get((i, "rear")))
-+        if role == "hood": ok = t is not None and .9 < t[1][0]-t[0][0] < 1.95 and .6 < t[1][1]-t[0][1] < 1.9 and abs(t[0][0]+t[1][0]) < .2 and t[0][1] > axles[0]-1. and t[0][1] < axles[0]+.05 and t[3] > .5 and size[i][1] < 2.2 and size[i][2] < .7; area = t[2] if ok else 0
++        if role == "hood": ok = t is not None and .9 < t[1][0]-t[0][0] < 1.95 and .6 < t[1][1]-t[0][1] < 1.9 and abs(t[0][0]+t[1][0]) < .2 and t[0][1] > axles[0]-1. and t[0][1] < axles[0]+.05 and t[3] > .5 and size[i][1] < 2.2 and np.ptp(np.percentile(parts[i][1][:, 2], (3, 97))) < .7; area = t[2] if ok else 0
 +        else: ok = r is not None and .7 < r[1][0]-r[0][0] < 1.8 and .18 < r[1][1]-r[0][1] < 1.2 and abs(r[0][0]+r[1][0]) < .2 and r[0][1] > axles[2]+.12 and r[3] > .45 and r[2] > .15 and .25 < size[i][1] < 1.3 and parts[i][1][:, 1].max() < axles[1]+.45 and parts[i][1][:, 1].min() < axles[1]-.4; area = r[2]+(t[2] if t else 0) if ok else 0
 +        if ok and area > .25 and (best is None or area > best[1]): best = i, area
 +    return [best[0]] if best else []
@@ -2876,9 +2905,20 @@ index 0000000..0df0eae
 +        c = np.unique(np.concatenate([code(cloud(k)) for k in own]))
 +        for step in (1, 1 << 10, 1 << 20): c = np.unique(np.concatenate([c-step, c, c+step]))
 +        return c
-+    near = skin([i])
++    near = skin([i]); top = []
++    def deep(k):                                               # a part that mostly lies more than 10 cm under the hood is the engine bay, not its lining
++        if role != "hood": return False
++        flat = lambda A: (lambda c: (c[:, 0] << 10) | c[:, 1])(np.floor(A[:, :2]/.05).astype(np.int64)+512)
++        if not top: A = cloud(i); T = np.full(1 << 20, -np.inf); np.maximum.at(T, flat(A), A[:, 2]); top.append(T)
++        B = cloud(k); h = top[0][flat(B)]; on = h > -np.inf; return bool(on.any() and (h[on]-B[on, 2] > .1).mean() > .5)
++    def jamb(k):                                               # the frame round a trunk opening belongs to the body: as wide as the flat lid, under it, nothing in its middle
++        if role != "trunk": return False
++        A = cloud(i); B = cloud(k); d = np.ptp(A, axis=0); u, v = B[:, :2].min(0), B[:, :2].max(0)
++        if not (d[2] < .7*d[1] and v[0]-u[0] > .7*d[0] and v[1]-u[1] > .5*d[1]) or (np.abs(B[:, :2]-(u+v)/2) < (v-u)*.25).all(1).mean() > .04: return False
++        flat = lambda X: (lambda c: (c[:, 0] << 10) | c[:, 1])(np.floor(X[:, :2]/.05).astype(np.int64)+512); T = np.full(1 << 20, -np.inf); np.maximum.at(T, flat(A), A[:, 2])
++        h = T[flat(B)]; on = h > -np.inf; return bool(on.any() and np.median(h[on]-B[on, 2]) > .03)
 +    for k, (p, q) in box.items():                              # the same panel once more: its inner side, or a painted skin on it
-+        if k != i and (q-p < most).all() and (np.abs(p-a) < like).all() and (np.abs(q-b) < like).all() and min(q[2], b[2])-max(p[2], a[2]) > .6*min(b[2]-a[2], q[2]-p[2]) and q[2]-p[2] > .5*(b[2]-a[2]) and glass(k)[1] < .5 and np.isin(code(parts[k][1]), near).mean() > (.15 if door else .7 if role == "hood" else .5): out.append(k)
++        if k != i and (q-p < most).all() and (np.abs(p-a) < like).all() and (np.abs(q-b) < like).all() and min(q[2], b[2])-max(p[2], a[2]) > .6*min(b[2]-a[2], q[2]-p[2]) and q[2]-p[2] > .5*(b[2]-a[2]) and glass(k)[1] < .5 and np.isin(code(parts[k][1]), near).mean() > (.15 if door else .7 if role == "hood" else .5) and not deep(k) and not jamb(k): out.append(k)
 +    own = [k for k in out]; P = np.concatenate([parts[k][1] for k in own]); lo, hi = P.min(0), P.max(0); over = {x for k in own for x in up(k)}; far = np.abs(P[:, 0]).max(); near = skin(own)
 +    for k, (a, b) in box.items():
 +        if k in own: continue
@@ -2890,7 +2930,7 @@ index 0000000..0df0eae
 +            if not ok and glass(k)[1] > .75: ok = a[0]*side > .3 and b[0]*side > .3 and a[2] > lo[2]+.3*(hi[2]-lo[2]) and b[2] < hi[2]+.4 and min(b[1], hi[1])-max(a[1], lo[1]) > .8*(b[1]-a[1])      # the window over a door without a frame
 +            if not ok and max(b-a) < .5 and max(abs(a[0]), abs(b[0])) > far-.08: ok = a[0]*side > 0 and b[0]*side > 0 and a[1] > lo[1]+.5*(hi[1]-lo[1]) and b[1] < hi[1]+.1 and a[2] > lo[2]+.45*(hi[2]-lo[2]) and min(abs(a[0]), abs(b[0])) > far-.32      # the mirror
 +        else:
-+            Q = parts[k][1]; ok = (a > lo-.05).all() and (b < hi+.08).all() and np.isin(code(Q), near).mean() > .8 and not (role == "hood" and lamp(k))      # the headlights end where the hood begins
++            Q = parts[k][1]; ok = (a > lo-.05).all() and (b < hi+.08).all() and np.isin(code(Q), near).mean() > .8 and not (role == "hood" and (lamp(k) or deep(k))) and not jamb(k)      # the headlights end where the hood begins
 +            if not ok and role == "trunk": ok = b[0]-a[0] > .6 and abs(a[0]+b[0]) < .1 and (a > lo-[.2, .15, 0]).all() and (b < hi+[.2, .1, .35]).all() and a[2] > (lo[2]+hi[2])/2 and b[1]-a[1] < .6 and np.isin(code(Q), near).mean() > .1 and glass(k)[1] < .5      # a spoiler on the lid
 +        if ok: out.append(k)
 +    return out
@@ -2983,6 +3023,7 @@ index 0000000..0df0eae
 +    owner, notes, loose_panes, hatch = {}, [], {}, []
 +    for i in parts:
 +        chain, k = [], i
++        if "__off_" in (names[i] or ""): continue               # a lamp half that stays on the body (lid_lamps)
 +        if "__on_" in (names[i] or ""):                         # put there by attach()
 +            k = names[i].split("__on_")[1]
 +            if k not in ("sunroof", "roof") and not (k in REAR and k in manual): owner[i] = k
@@ -3006,7 +3047,7 @@ index 0000000..0df0eae
 +    for role, rows in found.items():                           # some files hang a part from somewhere else (a console, a seat) on the trunk lid: what lies far from the panel is no part of it
 +        if role in manual or len(rows) < 2 or role in LOOSE and all("__on_" in (names[i] or "") for i in rows): continue
 +        own = [i for i in rows if "__on_" not in (names[i] or "")] or rows; big = max(own, key=lambda i: float(np.prod(np.ptp(parts[i][1], axis=0)+.02))); a, b = parts[big][1].min(0)-.3, parts[big][1].max(0)+.3
-+        away = [i for i in own if ((parts[i][1].max(0) < a) | (parts[i][1].min(0) > b)).any()]
++        away = [i for i in own if ((parts[i][1].max(0) < a) | (parts[i][1].min(0) > b)).any() or role == "trunk" and parts[i][1][:, 2].max() < a[2]+.28]      # a+.3 is the lid's lower edge: what lies wholly below it is on the bumper
 +        if away: rows[:] = [i for i in rows if i not in away]; notes.append(f"{role}: too far away to be a part of it: {[names[i] for i in away]}")
 +    def with_pane(role):                                       # the glass of a rear door that hangs on the body in the file
 +        for i in loose_panes.get(role.replace("door", "pane"), []) if role in found and role not in manual else ():
@@ -3210,6 +3251,7 @@ index 0000000..0df0eae
 +                hit = (np.bincount(piece, inside) == np.bincount(piece))[piece] & left
 +                if hit.any(): left &= ~hit; done.setdefault((i, role), []).append((number, F, hit))
 +            for role, (cells, lo, hi) in skin.items() if not only else ():
++                if role == "hood" and name.lower().startswith(("engine", "radiator")): continue      # the caps and covers just under the hood stay
 +                inside = ((P >= lo) & (P <= hi)).all(1)
 +                if not inside[F].all(1).any(): continue
 +                inside[inside] = among(code(np.floor(P[inside]/size).astype(np.int64)), cells)
@@ -3220,7 +3262,114 @@ index 0000000..0df0eae
 +                left &= ~hit; done.setdefault((i, role), []).append((number, F, hit))
 +            if left.all(): continue
 +            done.setdefault((i, None), []).append((number, F, left))
++    if not late: lid_lamps(doc, where, tris, roles, done, by_hand(doc))
 +    return done, whole
++
++
++LAMP_NAME = r"light|lamp|indicator|indi_|brakel|revers|blinker|luz|lente|^led|_led"
++SPOILER_NAME = r"spoiler|aileron|ducktail"
++
++
++def lid_lamps(doc, where, tris, roles, done, manual):
++    """Lamps and the spoiler on the trunk lid, whatever part of the file holds them: a lamp is often one mesh for lid and body, or hangs on the
++    body. Each connected piece is judged by itself, seen from behind: it goes with the lid when the painted surface around it is the lid's,
++    and stays (or is given back) when that surface is the body's. Writes into done; role "off_trunk": a piece of a lid part that stays."""
++    if "trunk" not in roles or "trunk" in manual: return
++    cell = .01; W, H = 300, 260; names = [n.get("name") or "" for n in doc["nodes"]]; mats = doc.get("materials", []); use = [x.get("mesh") for x in doc["nodes"]]
++    lids = set(roles["trunk"]); panes = {n for r, rows in roles.items() if r.startswith("pane") for n in rows}
++    at = lambda S: (np.floor(S[:, 0]/cell).astype(np.int64)+W//2).clip(0, W-1)*H + (np.floor(S[:, 2]/cell).astype(np.int64)+H//2).clip(0, H-1)
++    lid_depth, body_depth, prims = np.full(W*H, -np.inf), np.full(W*H, -np.inf), []
++    lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
++    for i in where:
++        if names[i].startswith(STAY) or names[i] in panes: continue
++        mesh = doc["meshes"][doc["nodes"][i]["mesh"]]
++        for number, q in zip(mesh.get("_source_primitives", range(len(mesh["primitives"]))), mesh["primitives"]):
++            P, F = tris(i, q)
++            if not len(F): continue
++            m = mats[q["material"]] if "material" in q else {}; mn = (m.get("name") or "").lower()
++            mine = np.full(len(F), names[i] in lids)
++            for (j, role), rows in done.items():
++                if j == i and role == "trunk":
++                    for k, _, on in rows:
++                        if k == number: mine = mine | on
++            glow = "lightsemissive" in mn or "vehglass" in mn; named = bool(re.search(LAMP_NAME, names[i].lower()))
++            prims.append((i, number, q, P, F, mine, glow or named, glow, "lightsemissive" in mn or named))
++            if mine.any() and not (glow or named): X = P[F[mine]].reshape(-1, 3); lo, hi = np.minimum(lo, X.min(0)), np.maximum(hi, X.max(0))
++    if not (hi > lo).all(): return
++    def near(T): return (T.max(1)[:, 1] < hi[1]) & (T.min(1)[:, 1] < lo[1]+.6) & (T.max(1)[:, 0] > lo[0]-.5) & (T.min(1)[:, 0] < hi[0]+.5) & (T.max(1)[:, 2] > lo[2]-.25) & (T.min(1)[:, 2] < hi[2]+.25)
++    found = []                                                  # lamp pieces: [cells, depth, prim number, triangles, on the lid now, is it surely a lamp]
++    for n, (i, number, q, P, F, mine, lamp, glow, sure) in enumerate(prims):
++        T = P[F]; close = near(T)
++        if not close.any(): continue
++        if not lamp:                                            # the painted surfaces: whose is the one furthest back in each cell
++            for part, grid in ((close & mine, lid_depth), (close & ~mine, body_depth)):
++                if part.any():
++                    for S, _ in spread(T[part], cell*.7): np.maximum.at(grid, at(S), -S[:, 1])
++            continue
++        label = np.unique(pieces(P, F), return_inverse=True)[1].ravel(); far = np.bincount(label, ~close) > 0
++        rows = np.flatnonzero(~far[label])
++        if not len(rows): continue
++        keys, deep = [], np.full(len(far), -np.inf)
++        for S, t in spread(T[rows], cell*.7):
++            k = label[rows][t]; np.maximum.at(deep, k, -S[:, 1]); keys.append(np.unique(k*(W*H)+at(S)))
++        keys = np.unique(np.concatenate(keys)); k, c = keys//(W*H), keys % (W*H); cut = np.flatnonzero(np.r_[True, k[1:] != k[:-1], True])
++        for a, b in zip(cut[:-1], cut[1:]):
++            tri = label == k[a]
++            if glow and not sure and b-a > 1500: continue       # a window
++            found.append([c[a:b], float(deep[k[a]]), n, tri, float(mine[tri].mean()), sure])
++    if not found: return
++    paint = np.maximum(lid_depth, body_depth); whose = lid_depth >= body_depth-.01
++    def grow(mask, by):
++        m = mask
++        for _ in range(by): n = m.copy(); n[1:] |= m[:-1]; n[:-1] |= m[1:]; n[:, 1:] |= m[:, :-1]; n[:, :-1] |= m[:, 1:]; m = n
++        return m
++    taken = np.full(W*H, -1, np.int8); found.sort(key=lambda x: -len(x[0])); go = {}
++    for cells, deep, n, tri, now, sure in found:
++        had = taken[cells]
++        if (had >= 0).mean() > .6: on = (had[had >= 0] == 1).mean() > .5      # what lies behind or on a bigger piece of the lamp goes with it
++        else:
++            mask = np.zeros(W*H, bool); mask[cells] = True; mask = mask.reshape(W, H); votes = None
++            x, z = np.nonzero(mask); box = np.s_[max(x.min()-16, 0):x.max()+17, max(z.min()-16, 0):z.max()+17]
++            for by in (6, 14):
++                ring = np.zeros((W, H), bool); ring[box] = grow(mask[box], by) & ~mask[box]; ring = ring.ravel() & (paint > deep-.2) & (paint < deep+.1) & (taken < 0)
++                if ring.sum() >= 12: votes = whose[ring].mean(); break
++            if votes is None: continue                           # no paint around: stays as it is
++            on = votes > .58                                       # a lamp of the body next to the lid has lid paint on one side only
++        taken[cells[had < 0]] = 1 if on else 0
++        if on != (now > .5) or 0 < now < 1: go.setdefault(n, []).append((tri, on))
++    for i in where:                                             # a spoiler that stands on the lid
++        if not re.search(SPOILER_NAME, names[i].lower()) or names[i] in lids: continue
++        for n, (j, number, q, P, F, mine, *_) in enumerate(prims):
++            if j != i or mine.all(): continue
++            m = P[F].mean(1); inside = (np.abs(m[:, 0]) < max(-lo[0], hi[0])+.2) & (m[:, 1] > lo[1]-.2) & (m[:, 1] < hi[1]) & (m[:, 2] > (lo[2]+hi[2])/2) & (m[:, 2] < hi[2]+.4)
++            if inside.mean() > .9: go.setdefault(n, []).append((np.ones(len(F), bool), True))
++    for n, rows in go.items():
++        i, number, q, P, F, mine, *_ = prims[n]
++        if use.count(use[i]) != 1 or "indices" not in q or q.get("mode", 4) != 4 or "__cut_" in names[i] or "__on_" in names[i]: continue
++        add = np.zeros(len(F), bool); off = np.zeros(len(F), bool)
++        for tri, on in rows:
++            if on: add |= tri & ~mine
++            else: off |= tri & mine
++        if names[i] in lids: role, hit = "off_trunk", off      # give back
++        else:
++            role, hit = "trunk", add
++            for row in done.get((i, "trunk"), []):              # pieces that the rule above put on the lid, but that lie on the body
++                if row[0] == number and (row[2] & off).any(): row[2][:] = row[2] & ~off
++            if (i, "trunk") in done:
++                done[i, "trunk"] = [x for x in done[i, "trunk"] if x[2].any()]       # an empty piece would be a broken file
++                if not done[i, "trunk"]: del done[i, "trunk"]
++        changed = add.any() or off.any()
++        if not changed: continue
++        if hit.any(): done.setdefault((i, role), []).append((number, F, hit.copy()))
++        left = done.setdefault((i, None), [])
++        gone = np.zeros(len(F), bool)
++        for (j, r), got in done.items():
++            if j == i and r:
++                for k, _, on in got:
++                    if k == number: gone |= on
++        left[:] = [x for x in left if x[0] != number]
++        if gone.any(): left.append((number, F, ~gone))
++        if not left: del done[(i, None)]
 +
 +
 +def attach(path, project, reference, say=print):
@@ -3229,7 +3378,7 @@ index 0000000..0df0eae
 +    import json
 +    from glb_geometry import read_geometry_source
 +    config = project["config"]; doc, data = read_geometry_source(path)
-+    names = [n.get("name") or "" for n in doc["nodes"]]; late = any("__on_" in n or "__cut_" in n for n in names)
++    names = [n.get("name") or "" for n in doc["nodes"]]; late = any("__on_" in n or "__off_" in n or "__cut_" in n for n in names)
 +    if late and any(n.endswith("__cut_sunroof") or n.endswith(tuple("__on_"+r for r in EXTRA)) for n in names): return {}          # done before
 +    ready = scene(doc, data, config, reference); faces = surfaces(doc, data, config, reference); panels, moving, _, _ = plan(doc, data, config, reference, (*ready, lambda: faces))
 +    where, tris = faces; done, whole = along(doc, panels, moving, where, tris, late); done = {k: [(number, F[on]) for number, F, on in rows] for k, rows in done.items()}
@@ -3242,7 +3391,7 @@ index 0000000..0df0eae
 +    for (i, role), rows in done.items():
 +        if role is None: continue
 +        prims = [{**g["meshes"][use[i]]["primitives"][number], "indices": store(F)} for number, F in rows]; x = {k: v for k, v in g["nodes"][i].items() if k not in ("children", "extras")}
-+        g["meshes"].append(dict(primitives=prims)); x.update(name=x["name"]+("_hood" if role == "hood" and whole and i == whole[0] else "__cut_sunroof" if i in cuts and role == "sunroof" else f"__on_{role}"), mesh=len(g["meshes"])-1)
++        g["meshes"].append(dict(primitives=prims)); x.update(name=x["name"]+("_hood" if role == "hood" and whole and i == whole[0] else "__cut_sunroof" if i in cuts and role == "sunroof" else f"__{role}" if role.startswith("off_") else f"__on_{role}"), mesh=len(g["meshes"])-1)
 +        while x["name"] in fresh and "__on_" in x["name"]: x["name"] = x["name"].replace("__on_", "_again__on_", 1)      # several parts of one name in the file: two pieces of one name would keep the door shut
 +        g["nodes"].append(x); new = len(g["nodes"])-1
 +        if i in above: g["nodes"][above[i]]["children"].append(new)
@@ -3260,6 +3409,87 @@ index 0000000..0df0eae
 +        blob.extend(bytes(-len(blob) % 4)); g["buffers"][0]["byteLength"] = len(blob); j = json.dumps(g, separators=(",", ":")).encode(); j += b" "*(-len(j) % 4)
 +        half = Path(f"{path}.new"); half.write_bytes(struct.pack("<4sIIII", b"glTF", 2, 28+len(j)+len(blob), len(j), 0x4E4F534A)+j+struct.pack("<I4s", len(blob), b"BIN\0")+blob); half.replace(path)      # a stop half-way leaves the old file
 +    say(f"    pieces that go along (triangles): {fresh or 'none'}"); return fresh
++
++
++def hinge_parts(path, project, reference, say=print):
++    """Struts and hinge arms that a car file has in its trunk or hood swing through the body when the game turns the lid (72 and 60
++    degrees, the joint limits of the Phoenix): thin pieces at a side, hidden when all is shut, reaching far below the skin of the
++    lid, at the hinge, and what touches them. They are left out: when all is shut nobody sees them, so nothing of the shut car changes.
++    Changes the .glb file; a car without such pieces keeps it byte for byte. A lid picked by hand loses its struts too."""
++    import json
++    from glb_geometry import read_geometry_source
++    config = project["config"]; doc, data = read_geometry_source(path)
++    ready = scene(doc, data, config, reference); faces = surfaces(doc, data, config, reference); panels, moving, _, _ = plan(doc, data, config, reference, (*ready, lambda: faces))
++    where, tris = faces; names = [n.get("name") for n in doc["nodes"]]; wheels = {w["node"] for w in config["wheels"].values()}
++    prims = lambda i: doc["meshes"][doc["nodes"][i]["mesh"]]["primitives"]
++    def thin(P, c):                                            # one point for each cell of size c
++        g = np.floor(P/c).astype(np.int64)+2048; return P[np.unique(g[:, 0] << 24 | g[:, 1] << 12 | g[:, 2], return_index=True)[1]]
++    def gap(A, B):                                             # from each point of A to the nearest of B
++        return np.concatenate([np.sqrt(np.maximum(0, (a*a).sum(1)[:, None]+(B*B).sum(1)[None]-2*a@B.T).min(1)) for a in np.array_split(A, len(A)//400+1)])
++    out = {}                                                   # (node, lid) -> [(primitive, its triangles, which of them go)]
++    for role in ("trunk", "hood"):
++        if role not in panels or role not in moving["hinges"]: continue
++        own = {k["node"] for k in panels[role]} | set(moving["panes"].get("pane_rear", []) if role == "trunk" and moving.get("pane_on_trunk") else ())
++        lid = [i for i in where if names[i] in own]
++        if not lid: continue
++        hinge = np.asarray(moving["hinges"][role], "f4"); end = -1 if role == "trunk" else 1
++        A = np.concatenate([tris(i, q)[0][tris(i, q)[1]].reshape(-1, 3) for i in lid for q in prims(i) if len(tris(i, q)[1])]); lo, hi = A.min(0)-.02, A.max(0)+.02
++        depth = (lambda S: S[:, 2], lambda S: end*S[:, 1]); far = [np.full(1 << 24, -np.inf, "f4") for _ in depth]      # seen from above and from the car's end
++        cell = lambda S, b: (lambda g: g[:, 0] << 12 | g[:, 1])(np.floor(S[:, [0, b]]/.02).astype(np.int64)+2048)
++        def samples(i, q):
++            P, F = tris(i, q); T = P[F]
++            if i not in lid: T = T[(T.max(1) > lo-[0, 1, 9]).all(1) & (T.min(1) < hi+[0, 1, 9]).all(1)]
++            return spread(T, .012) if len(T) else ()
++        for i in where:                                        # everything that can hide a part of the lid
++            if names[i] in wheels: continue
++            for q in prims(i):
++                for S, _ in samples(i, q):
++                    for m, b, d in zip(far, (1, 2), depth): np.maximum.at(m, cell(S, b), d(S).astype("f4"))
++        rows = []                                              # connected pieces of the lid
++        for i in lid:
++            have = [(q, *tris(i, q)) for q in prims(i)]; have = [x for x in have if len(x[2])]
++            if not have: continue
++            start = np.cumsum([0]+[len(P) for _, P, _ in have]); P = np.concatenate([P for _, P, _ in have]); F = np.concatenate([F+a for (_, _, F), a in zip(have, start)])
++            T = P[F]; piece = np.unique(pieces(P, F), return_inverse=True)[1].ravel(); n = piece.max()+1; S, I = [], []
++            for x, y in spread(T, .012): S.append(x.astype("f4")); I.append(piece[y])
++            S, I = np.concatenate(S), np.concatenate(I); seen = np.zeros(len(S), bool)
++            for m, b, d in zip(far, (1, 2), depth): seen |= d(S) > m[cell(S, b)]-.025
++            share = np.bincount(I, seen, n)/np.maximum(np.bincount(I, minlength=n), 1); first = np.cumsum([0]+[len(F) for _, _, F in have])
++            for k in range(n):
++                X = T[piece == k]; a, b = X.min((0, 1)), X.max((0, 1))
++                rows.append(dict(i=i, on=[(q, F, piece[first[j]:first[j+1]] == k) for j, (q, _, F) in enumerate(have)], P=thin(S[I == k], .015), share=share[k], narrow=b[0]-a[0] <= .15 and abs(a[0]+b[0]) >= .6))
++        skin = [x["P"] for x in rows if x["share"] > .15]
++        if not skin: continue
++        skin = thin(np.concatenate(skin), .025); maybe = [x for x in rows if x["narrow"] and x["share"] < .08]
++        for x in maybe: x["deep"] = float(gap(x["P"], skin).max()); x["near"] = float(np.hypot(*(x["P"][:, 1:]-hinge[1:]).T).min())
++        gone = [x for x in maybe if x["deep"] > .095 and x["near"] < .22]; left = [x for x in maybe if x["deep"] > .06 and not any(x is y for y in gone)]
++        grown = list(gone)
++        while grown:                                           # the rest of the same strut: what touches it
++            B = np.concatenate([x["P"] for x in grown]); grown = [x for x in left if gap(x["P"], B).min() < .03]
++            gone += grown; left = [x for x in left if not any(x is y for y in grown)]
++        for x in gone:
++            have = out.setdefault((x["i"], role), [(q, F, np.zeros(len(F), bool)) for q, F, _ in x["on"]])
++            for (_, _, all_), (_, _, on) in zip(have, x["on"]): all_ |= on
++    if not out: return {}
++    raw = open(path, "rb").read(); n = struct.unpack_from("<I", raw, 12)[0]; g = json.loads(raw[20:20+n]); blob = bytearray(raw[28+n:]); use = [x.get("mesh") for x in g["nodes"]]
++    def store(F):
++        blob.extend(bytes(-len(blob) % 4)); at = len(blob); blob.extend(F.astype("<u4").tobytes()); g["bufferViews"].append(dict(buffer=0, byteOffset=at, byteLength=F.size*4))
++        g["accessors"].append(dict(bufferView=len(g["bufferViews"])-1, componentType=5125, count=int(F.size), type="SCALAR")); return len(g["accessors"])-1
++    fresh = {}
++    for (i, role), rows in out.items():
++        node = g["nodes"][i]; mesh = g["meshes"][node["mesh"]]["primitives"]; keep = []
++        number = doc["meshes"][doc["nodes"][i]["mesh"]].get("_source_primitives", range(len(mesh))); at = dict(zip(map(id, prims(i)), number)); cut = {at[id(q)]: (F, on) for q, F, on in rows}
++        for k, q in enumerate(mesh):
++            F, on = cut.get(k, (None, np.zeros(0, bool)))
++            if not on.any(): keep.append(q)
++            elif not on.all(): keep.append({**q, "indices": store(F[~on])})
++        if not keep: node.pop("mesh")
++        elif use.count(use[i]) == 1: g["meshes"][node["mesh"]]["primitives"] = keep
++        else: g["meshes"].append(dict(g["meshes"][node["mesh"]], primitives=keep)); node["mesh"] = len(g["meshes"])-1      # another part shows the same mesh
++        fresh[names[i]] = sum(int(on.sum()) for *_, on in rows)
++    blob.extend(bytes(-len(blob) % 4)); g["buffers"][0]["byteLength"] = len(blob); j = json.dumps(g, separators=(",", ":")).encode(); j += b" "*(-len(j) % 4)
++    half = Path(f"{path}.new"); half.write_bytes(struct.pack("<4sIIII", b"glTF", 2, 28+len(j)+len(blob), len(j), 0x4E4F534A)+j+struct.pack("<I4s", len(blob), b"BIN\0")+blob); half.replace(path)
++    say(f"    struts and hinge arms left out of the lids (triangles): {fresh}"); return fresh
 +
 +
 +def edge(role, P):
@@ -3306,6 +3536,7 @@ index 0000000..0df0eae
 +            return np.frombuffer(bytes(f.v[start:start+n*stride]), kind).reshape(n, width)
 +        self.points = rows(0x40, 12, "<f4", 3).astype(float); self.cells = rows(0x60, 32, "<u2", 16)[:, :8].astype(int)
 +        self.box = np.stack([self.points[self.cells].min(1), self.points[self.cells].max(1)], 1)
++        table = f.ptr(at+0x30); parts = struct.unpack_from("<H", f.v, at+0x38)[0]; self.parts = np.frombuffer(bytes(f.v[table:table+22*parts]), "<u2").reshape(parts, 11).astype(int); self.own = set()   # RealCarBodies: part_cages.py
 +        self.names = [b["name"] for b in ref["drawable"]["skeleton"]]; self.parent = [b["parent"] for b in ref["drawable"]["skeleton"]]
 +        use, rigid, worst = {}, set(), []
 +        for suffix in ("_hi", "_mid", ""):
@@ -3467,10 +3698,11 @@ index 0000000..0df0eae
 +    return moved, lo, hi
 +
 +
-+def body_map(box, donor):
++def body_map(box, donor, axles=None):
 +    """the Phoenix's outline -> this body's: ends, sides and roof; axles and floor stay where the wheels are"""
 +    (l, h), (dl, dh) = box, donor
-+    ys = [dl[1]-1, dl[1], -1.362, 1.368, dh[1], dh[1]+1]; yn = [l[1]-1, l[1], -1.362, 1.368, h[1], h[1]+1]
++    front, rear = axles or (1.368, -1.362)                      # a body in real size has them elsewhere (real_size.py)
++    ys = [dl[1]-1, dl[1], -1.362, 1.368, dh[1], dh[1]+1]; yn = [l[1]-1, l[1], rear, front, h[1], h[1]+1]
 +    zs = [dl[2]-1, dl[2], dh[2], dh[2]+1]; zn = [dl[2]-1, dl[2], h[2], h[2]+1]; kx = max(-l[0], h[0])/max(-dl[0], dh[0])
 +    return lambda P: np.c_[P[:, 0]*kx, np.interp(P[:, 1], ys, yn), np.interp(P[:, 2], zs, zn)]
 +
@@ -3516,7 +3748,7 @@ index 0000000..0df0eae
 +    def encode_section(self, item):
 +        pts, bone = item[0], item[4]
 +        if self.channels.get(17, ())[:3] == (33, 8, 0x42):
-+            home = self.names.index("chassis") if self.names[bone] in self.extra_joints else {b: a for a, b in low_joints.low(self.names, self.hatch).items()}.get(bone, bone)      # extra lids dent like the body around them; the screens as the donor's
++            home = self.names.index("chassis") if self.names[bone] in self.extra_joints and bone not in self.cage.own else {b: a for a, b in low_joints.low(self.names, self.hatch).items()}.get(bone, bone)      # extra lids dent like the body around them; the screens as the donor's
 +            raw, far = self.cage.records(home, pts, self.outer if self.names[home] in ("chassis",) else ())
 +            if self.rims and self.rims["high"] == "swap":       # a rim on a wheel joint that gets a low number at the end: stiff, as on the other wheels (rims.py)
 +                import rims
@@ -3548,15 +3780,17 @@ index 0000000..0df0eae
 +        extra = moving.get("extra", {}); self.extra_joints = tuple(x["joint"] for x in extra.values())
 +        if extra: self.spare(f, skeleton, bones, groups, extra)
 +        windows = read_windows(f.v); stock = glass_points(f, windows, bones, WINDOW_BONES)
-+        rear = more_glass.find(self, doc, data, config, reference, moving, windows, stock, is_glass, fit_pane, surfaces); self.rear = more_glass.ways(rear, bones, extra)      # windows of rear doors
-+        self.extra_joints += tuple(more_glass.REAR[n]["joint"] for n in rear)
++        rear = more_glass.find(self, doc, data, config, reference, moving, windows, stock, is_glass, fit_pane, surfaces); panes_of = more_glass.table(moving); self.rear = more_glass.ways(rear, bones, extra, panes_of)      # windows of rear doors
++        self.extra_joints += tuple(panes_of[n]["joint"] for n in rear)
++        import part_cages                               # rear doors and high lids: the dent cage's parts laid around this body's own, before the meshes are written
++        self.cage = part_cages.prepare(self, f, self.cage, by, cloud, pivots, moving, rear, bones, panes_of, self.hatch)
 +        glass = lambda m: is_glass(f.v, f.group, self.slot_base+m); over = more_glass.drawn_on(doc, data, config, reference, moving, rear, glass, surfaces); taken = {x for rows in over.values() for x in rows}      # a livery on such a window breaks with it
 +        self.drawn = {bones[w]: m for w, m in more_glass.drawn_in_front(doc, data, config, reference, moving, glass, surfaces).items()}
 +        if taken or self.drawn: print("Livery on windows, breaks with them:", ", ".join([*over, *(self.names[j] for j in self.drawn)]), flush=True)
 +        spec = {**config, "panels": {**config.get("panels", {}), **{r: [{"node": n} for n in names] for t in ("loose", "panes") for r, names in moving.get(t, {}).items()},
 +                                     **{r: more_glass.without(doc, x["nodes"], taken) for r, x in extra.items()}, **{r: [{"node": n, "primitive": k} for n, k in rows] for r, rows in over.items()}}}
 +        space = donor_space(f) if getattr(f, "p", None) else {}; every = []; before = dict(panels.JOINTS); fitted = {}
-+        panels.JOINTS.update(JOINT); panels.JOINTS.update({r: x["joint"] for r, x in extra.items()}); panels.JOINTS.update({n: more_glass.REAR[n]["joint"] for n in over})
++        panels.JOINTS.update(JOINT); panels.JOINTS.update({r: x["joint"] for r, x in extra.items()}); panels.JOINTS.update({n: panes_of[n]["joint"] for n in over})
 +        try:
 +            for lod in range(4):
 +                at = f.draw+80+8*lod
@@ -3579,10 +3813,16 @@ index 0000000..0df0eae
 +                f.link(at, level); every.append(bounds)
 +        finally: panels.JOINTS.clear(); panels.JOINTS.update(before)
 +        windows.update(fitted)
++        now = skeleton
 +        if rear:
 +            if any(more_glass.REAR[n]["child"] not in self.window_slots for n in rear): raise ValueError("A window of a rear door got lost")
-+            groups = panels.read_groups(f, more_glass.build(f, skeleton, groups, rear, composite)); more_glass.write_table(f.v, windows, self.window_slots); cloud.update(rear)
++            now = more_glass.build(f, skeleton, groups, rear, composite, panes_of); groups = panels.read_groups(f, now); more_glass.write_table(f.v, windows, self.window_slots); cloud.update(rear)
 +        else: write_windows(f.v, windows, self.window_slots)
++        import rear_doors
++        if rear_doors.wanted(config):                 # the game swings a door only with a collision group of its own
++            groups = rear_doors.groups(f, now, groups, composite); part_cages.roots(f, now, self.cage)
++            rear = {name: np.concatenate([p for n in extra[role]["nodes"] for p in by[n]]) for role, (name, _, _) in rear_doors.DOORS.items()}; cloud.update(rear)
++            if not moving.get("collision", True): reshape(f, groups, lambda name, i, P: fit_into(P, [rear[name].min(0), rear[name].max(0)]) if name in rear else None)
 +        self.unmatched_windows = sorted(windows.keys()-self.window_slots.keys())
 +        if moving.get("collision", True): self.collide(groups, shown, cloud, config)
 +        self.streaming_rows(every)
@@ -3596,6 +3836,9 @@ index 0000000..0df0eae
 +        under = {b["parent"] for b in skeleton}; used = set()
 +        for role, x in extra.items():
 +            name = x["joint"]; k = bones.get(name)
++            if name in ("door_dside_r", "door_pside_r"):              # the game's own rear door (rear_doors.py): the window hangs on it
++                if k is None or k > 255 or name in used: raise ValueError(f"{role}: no joint {name}")
++                used.add(name); print(f"Rear door {role}: the game's own, joint {k} {name}, hinge {x['hinge']}; dents as the chassis", flush=True); continue
 +            if k is None or k > 255 or k in under or name in used or name in groups: raise ValueError(f"{role}: {name} is no spare joint")
 +            used.add(name); up = skeleton[k]["parent"]
 +            while up is not None:
@@ -3643,7 +3886,7 @@ index 0000000..0df0eae
 +        if adj:
 +            w, front, rear, roof = (float(np.clip(adj.get(k, 0), -.25, .25)) for k in ("width", "front", "rear", "roof"))
 +            box = box+[[-w, -rear, 0], [w, front, roof]]
-+        donor = np.array([[-.935, -2.54, -.22], [.935, 2.50, .884]]); turn = body_map(box, donor); mine = {GROUP.get(r, r): [P.min(0), P.max(0)] for r, P in cloud.items()}
++        donor = np.array([[-.935, -2.54, -.22], [.935, 2.50, .884]]); turn = body_map(box, donor, config.get("axle_at")); mine = {GROUP.get(r, r): [P.min(0), P.max(0)] for r, P in cloud.items()}
 +        def target(name, i, P):
 +            if name.startswith(STAY) or name.startswith("mirror"): return None
 +            if name.startswith("door_droop"): return None
@@ -3662,6 +3905,8 @@ index 0000000..0df0eae
 +    car = Path(sys.argv[1]); project = json.loads((car/"body.vehicle").read_text(encoding="utf-8-sig")); ref = reference("phoenix_hi.zft")[1]
 +    if "write" in sys.argv[2:]:
 +        attach(car/project["source"], project, ref)
++        try: hinge_parts(car/project["source"], project, ref)
++        except Exception as e: print(f"    struts stay on the lid: {type(e).__name__} {e}")
 +        from loose_parts import pull_off
 +        try: pull_off(car/project["source"], project, ref)
 +        except Exception as e: print(f"    bumpers stay as they were: {type(e).__name__} {e}")      # a strange model still gets built
@@ -4962,23 +5207,25 @@ index a7b918b..d99787f 100644
 +    if data!=section_masks(joints,count,flags,include_root=include_root,rooted=rooted):
          raise ValueError("Rigid geometry and per-section joint masks disagree. Recompile the vehicle.")
 diff --git a/compiler/native_preflight.py b/compiler/native_preflight.py
-index 65e3535..40c8aed 100644
+index 65e3535..2599a54 100644
 --- a/compiler/native_preflight.py
 +++ b/compiler/native_preflight.py
-@@ -96,6 +96,12 @@ def inspect_fragment(raw, *, panel_sections=None, donor="phoenix", retained_tier
+@@ -96,6 +96,14 @@ def inspect_fragment(raw, *, panel_sections=None, donor="phoenix", retained_tier
      missing=REQUIRED-{row[0] for row in layout}
      check(not missing,"Missing mechanical or occupant joints "+", ".join(sorted(missing)))
      world=verify_pose([row[1] for row in layout],*pose)
 +    if donor=="phoenix":                          # RealCarBodies: a joint without its place on the dent cage turns the car grey or closes the game in a crash
 +        from joint_cells import faults
 +        bad=faults(FragmentView(v,p)); check(not bad,f"Dent cage, {len(bad)} faults: "+"; ".join(bad[:3]))
++        from rear_doors import moving
++        there,said=moving(FragmentView(v,p)); check(there==said,f"{there} moving joints, but the file makes room for {said}: the game would write over its table of joints")
 +        import bound_cells, sys                   # only a warning: packages from before 2026-12-29 all have it (patch_package.py cures them)
 +        bad=bound_cells.faults(FragmentView(v,p))
 +        if bad: print(f"WARNING: {len(bad)} door and window shapes bend at the first dent, windows break too early: "+"; ".join(bad[:3]),file=sys.stderr,flush=True)
      if panel_sections is not None:
          skeleton=[dict(index=i,name=name,parent=parent if i else None,pivot=world[i,3,:3])
                    for i,(name,parent,_) in enumerate(layout)]
-@@ -112,6 +118,7 @@ def inspect_fragment(raw, *, panel_sections=None, donor="phoenix", retained_tier
+@@ -112,6 +120,7 @@ def inspect_fragment(raw, *, panel_sections=None, donor="phoenix", retained_tier
          check([b["name"] for b in stock_bones]==[name for name,_,_ in layout],
                "Retained skeleton does not match the donor")
      levels=0
@@ -4986,7 +5233,7 @@ index 65e3535..40c8aed 100644
      owners={}
      for lod,field in enumerate(range(draw+80,draw+112,8)):
          if not word(field,"Q"):continue
-@@ -186,12 +193,16 @@ def inspect_fragment(raw, *, panel_sections=None, donor="phoenix", retained_tier
+@@ -186,12 +195,16 @@ def inspect_fragment(raw, *, panel_sections=None, donor="phoenix", retained_tier
              from vehicle_lighting import check_lamp_sections
              lamp_levels.append(check_lamp_sections(v,ptr(draw+16,26),materials,joints,layout))
          validate_section_masks(v[mask:mask+len(joints)*MASK_STRIDE],joints,count,v[m+49],
@@ -5044,6 +5291,226 @@ index 5b4537a..312899b 100644
          if name not in by_name:
              raise ValueError(f"Missing joint {name}")
          b = by_name[name]
+diff --git a/compiler/part_cages.py b/compiler/part_cages.py
+new file mode 100644
+index 0000000..66d5bc4
+--- /dev/null
++++ b/compiler/part_cages.py
+@@ -0,0 +1,214 @@
++"""Own addition (RealCarBodies, 1 Jan 2027): the parts of the dent cage around this body's own rear doors.
++
++After the first dent the game places every joint from the dent cage (root+0xA0). Measured in the game (1 Jan 2027): a door goes on opening only if
++its joint is the root of a part (record of 48 bytes: +0 = 7, +1 = 4, +6 = number of the part) and has a cell. Our rear doors (plain joints with a cell
++of the body) stayed shut after a crash.
++A part (22 bytes at +0x30 of the cage: flags, kind, points, first point, cells, first cell, joint, parent part, latches, -, other half) comes twice: the
++second half holds the cells its collision shape and the things hanging on it use. The donor has no parts for rear doors: the two exhaust pipes (12/32
++left, 13/33 right, one box each) become them, hanging on the body as the boot's do; the pipes dent with the body from now on.
++
++The file says where a part's points rest more than once, and all must agree (copies):
++ - the points (r+0x40), a second time in the object at +0xE8 of the fragment (2 entries, the points as x y z x, the cells' corner numbers) and in a box
++   around every cell (r+0xD0). The game draws a vertex where it was modelled plus the way its place in the cage has gone from the +0xE8 points
++ - every point that is not the body's has its place in a cell of its parent part (r+0x70, 8 bytes: cell, 3 x 16 bits). After the first dent the game
++   makes the part's points from that: with the old numbers our doors stood where the exhaust pipes had been
++ - the +0xE8 object says per joint which part it is (8 bytes at +32: second half, its first cell, part, parent)
++So a part's points can only lie INSIDE its parent's cells: a place outside cannot be written down. The rear door's box is pressed into the body's cage
++(what sticks out dents with the nearest place, as on the game's own front doors). For the same reason high lids (the tailgate of an SUV, hinge above the
++cage) are left as the game made them and stay shut after a hard crash: laid around the lid they were drawn far off after a dent."""
++import copy
++import struct
++
++import numpy as np
++
++REAR = {"door_dside_r": (12, 32), "door_pside_r": (13, 33)}     # joint of the door: its two parts (left of the car, right of it)
++PIPES = ("exhaust_pipe_break", "exhaust_pipe_break_1")           # the joints that had these parts
++MARGIN = .05
++
++
++def _u16(v, at, n=1): return struct.unpack_from(f"<{n}H", v, at)
++
++
++def lattice(points, row, cells, lo, hi):
++    """-> (numbers of the part's points, their new places): each point keeps its place in the lattice of the part's cells, the lattice fills lo..hi"""
++    count, first, size, start = row[2], row[3], row[4], row[5]
++    ids = np.arange(first, first+count); n = int(round((count/2)**.5))
++    if 2*n*n != count or (n-1)**2 != size: raise ValueError(f"Dent cage: a part of {count} points and {size} cells is no flat lattice")
++    old = points[ids]; q = (old-old.min(0))/np.maximum(np.ptp(old, axis=0), 1e-6)
++    up = np.zeros(count, int)
++    for cell in cells[start:start+size]:
++        for corner, i in enumerate(cell): up[i-first] = corner & 1          # corners 0, 2, 4, 6 are the lower ones
++    at = np.c_[np.round(q[:, 0]*(n-1)), np.round(q[:, 1]*(n-1)), up]
++    if len(np.unique(at, axis=0)) != count: raise ValueError("Dent cage: the points of a part do not form a lattice")
++    return ids, np.asarray(lo, float)+at/[n-1, n-1, 1]*(np.asarray(hi, float)-np.asarray(lo, float))
++
++
++def cells_of(cage, part):
++    return np.arange(cage.parts[part][5], cage.parts[part][5]+cage.parts[part][4])
++
++
++def box(points):
++    P = np.concatenate([np.asarray(p, float).reshape(-1, 3) for p in points]); return P.min(0)-MARGIN, P.max(0)+MARGIN
++
++
++def prepare(writer, f, cage, by, cloud, pivots, moving, windows, bones, panes_of, hatch):
++    """before the meshes are written: -> the cage this car's records are made on (the donor's, or a copy with parts moved). f: the points go into it
++    when it has the cage (base file). by: node -> points; windows: {window: points} of the rear doors"""
++    import joint_cells
++    import rear_doors
++    wanted = {}                                                       # second part: (first part, box, joints whose vertices use its cells)
++    extra = moving.get("extra", {})
++    if rear_doors.wanted({"moving_parts": moving}):
++        for role, (name, _, _) in rear_doors.DOORS.items():
++            first, second = REAR[name]; pane = next((w for w, r in panes_of.items() if r["role"] == role), None)
++            points = [p for n in extra[role]["nodes"] for p in by[n]]+[extra[role]["hinge"]]
++            joints = [bones[name]]
++            if pane in windows: points.append(windows[pane]); joints.append(bones[panes_of[pane]["joint"]])
++            wanted[second] = first, box(points), joints
++    if not wanted: return cage
++    new = copy.copy(cage); new.points = cage.points.copy(); new.use = dict(cage.use); new.rigid = set(cage.rigid); new.own = set()
++    moved = []; body = cells_of(cage, 0)
++    for second, (first, (lo, hi), joints) in wanted.items():
++        for part in (first, second):
++            ids, places = lattice(cage.points, cage.parts[part], cage.cells, lo, hi)
++            cell, u, _ = cage.locate(places, body); places = cage.at(cell, u)        # inside the body's cage, see above
++            new.points[ids] = places; moved.append((ids, places))
++        for j in joints: new.use[j] = set(cells_of(cage, second).tolist()); new.rigid.discard(j); new.own.add(j)
++        print(f"Dent cage: part {second} laid around {[writer.names[j] for j in joints]}, box {np.round(lo, 2).tolist()} to {np.round(hi, 2).tolist()}", flush=True)
++    new.box = np.stack([new.points[new.cells].min(1), new.points[new.cells].max(1)], 1)
++    if struct.unpack_from("<Q", f.v, 0xA0)[0]:
++        r = f.ptr(0xA0); at = f.ptr(r+0x40)
++        for ids, places in moved:
++            for i, p in zip(ids, places): struct.pack_into("<3f", f.v, at+12*int(i), *p)
++        mirror(f)
++    return new
++
++
++def _rest(f):
++    """-> [(what, place in the file, number of entries, the bytes they must be)], all made from the points and cells of the cage"""
++    v = f.v
++    if not struct.unpack_from("<Q", v, 0xA0)[0]: return []
++    r = f.ptr(0xA0); n, c = _u16(v, r+0x48)[0], _u16(v, r+0x68)[0]; p, q = f.ptr(r+0x40), f.ptr(r+0x60)
++    points = np.frombuffer(bytes(v[p:p+12*n]), "<f4").reshape(n, 3); cells = np.frombuffer(bytes(v[q:q+32*c]), "<u2").reshape(c, 16)[:, :8]
++    o = f.ptr(0xE8)
++    if _u16(v, o+24)[0] != 2+n+c: raise ValueError("Dent cage: the copy of its rest places has another size")
++    xyzx = [0, 1, 2, 0]; corners = points[cells.astype(int)]
++    return [("rest points", f.ptr(o+16)+16*2, n, points[:, xyzx].astype("<f4").tobytes()),
++            ("cell corners", f.ptr(o+16)+16*(2+n), c, cells.astype("<u2").tobytes()),
++            ("cell boxes", f.ptr(r+0xD0), c, np.concatenate([corners.min(1)[:, xyzx], corners.max(1)[:, xyzx]], 1).astype("<f4").tobytes())]
++
++
++def mirror(f):
++    """after points were moved: their other copies follow"""
++    for _, at, _, want in _rest(f): f.v[at:at+len(want)] = want
++
++
++def _tied(f):
++    """-> (cage of this file's points, [(point, its part, place of its record in the file, the cells of its parent part)]) for every point not the body's"""
++    from moving_parts import Cage
++    v = f.v; r = f.ptr(0xA0); n, c, count = (_u16(v, r+at)[0] for at in (0x48, 0x68, 0x78)); p, q, t = f.ptr(r+0x40), f.ptr(r+0x60), f.ptr(r+0x70)
++    parts = [_u16(v, f.ptr(r+0x30)+22*k, 11) for k in range(_u16(v, r+0x38)[0])]
++    grid = Cage.__new__(Cage); grid.points = np.frombuffer(bytes(v[p:p+12*n]), "<f4").reshape(n, 3).astype(float)
++    grid.cells = np.frombuffer(bytes(v[q:q+32*c]), "<u2").reshape(c, 16)[:, :8].astype(int); grid.box = np.stack([grid.points[grid.cells].min(1), grid.points[grid.cells].max(1)], 1)
++    body = parts[0][2]
++    if count != n-body: raise ValueError("Dent cage: the table of the points' places has another size")
++    out = []
++    for k, row in enumerate(parts[1:], 1):
++        up = parts[row[7]]
++        out += [(i, k, t+8*(i-body), np.arange(up[5], up[5]+up[4])) for i in range(row[3], row[3]+row[2])]
++    return grid, out
++
++
++def tie_points(f, which):
++    """the points of these parts get their places in their parent's cells anew"""
++    grid, rows = _tied(f); rows = [x for x in rows if x[1] in which]
++    for parent in {tuple(x[3]) for x in rows}:
++        mine = [x for x in rows if tuple(x[3]) == parent]; cell, u, far = grid.locate(grid.points[[x[0] for x in mine]], np.array(parent))
++        if far.max() > .001: raise ValueError(f"Dent cage: a point of part {mine[int(far.argmax())][1]} lies {1000*far.max():.0f} mm outside its parent's cells")
++        for (_, _, at, _), k, w in zip(mine, cell, u): struct.pack_into("<4H", f.v, at, int(k), *(int(round(x)) for x in np.clip(w, 0, 1)*65535))
++
++
++def _adrift(f):
++    """-> points whose record does not give their place back"""
++    grid, rows = _tied(f)
++    have = np.array([_u16(f.v, at, 4) for _, _, at, _ in rows]); inside = np.array([k in cells for k, (_, _, _, cells) in zip(have[:, 0], rows)])
++    where = grid.at(np.minimum(have[:, 0], len(grid.cells)-1), have[:, 1:]/65535.)
++    return [rows[i][0] for i in np.flatnonzero(~inside | (np.linalg.norm(where-grid.points[[x[0] for x in rows]], axis=1) > .002))]
++
++
++def copies(f):
++    """[text] for a file whose copies of the cage's rest places do not agree with its points (the donor agrees to the bit)"""
++    out = []
++    for what, at, count, want in _rest(f):
++        have = bytes(f.v[at:at+len(want)]); size = len(want)//count
++        wrong = sum(have[size*i:size*(i+1)] != want[size*i:size*(i+1)] for i in range(count))
++        if wrong: out.append(f"dent cage: {wrong} of {count} {what} do not agree with its points (parts would be drawn displaced)")
++    if not struct.unpack_from("<Q", f.v, 0xA0)[0]: return out
++    lost = _adrift(f)
++    if lost: out.append(f"dent cage: {len(lost)} points are not where their place in the parent part says (a part would be drawn displaced after a dent)")
++    if out: return out
++    wrong = [j for j, have, want, root in _joints(f) if root and have != want]     # the root of a part (its record) must be one there too
++    if wrong: out.append(f"dent cage: the table of the joints' parts does not agree with the records of joints {wrong[:8]}")
++    return out
++
++
++def _joints(f):
++    """-> [(joint, its entry in the +0xE8 table as (second half, first cell, part), the same from its record, the record says root of a part)]"""
++    import joint_cells
++    v = f.v; n, start = joint_cells.table(f)
++    if start is None: return []
++    o = f.ptr(0xE8); table = f.ptr(o+32); parts = f.ptr(f.ptr(0xA0)+0x30); out = []
++    for j in range(n):
++        part = _u16(v, start+48*j+6)[0]; want = (0xffff, 0xffff, part)
++        if part != 0xffff:
++            second = _u16(v, parts+22*part+20)[0]; second = part if second == 0xffff else second
++            want = (second, _u16(v, parts+22*second+10)[0], part)
++        out.append((j, _u16(v, table+8*j, 3), want, part != 0xffff and bool(v[start+48*j+1] & 4)))
++    return out
++
++
++def of_file(f, cage):
++    """the donor's cage with the points this file has now"""
++    at = f.ptr(0xA0)
++    new = copy.copy(cage); start = f.ptr(at+0x40); new.points = np.frombuffer(bytes(f.v[start:start+12*len(cage.points)]), "<f4").reshape(-1, 3).astype(float)
++    new.box = np.stack([new.points[new.cells].min(1), new.points[new.cells].max(1)], 1)
++    return new
++
++
++def roots(f, skeleton, cage):
++    """base file: the rear doors' joints become roots of the parts the exhaust pipes had; the pipes and what hangs on them dent with the body"""
++    import joint_cells
++    v = f.v
++    if not struct.unpack_from("<Q", v, 0xA0)[0]: return
++    n, start = joint_cells.table(f)
++    if start is None: return
++    parts = f.ptr(f.ptr(0xA0)+0x30); by = {b["name"]: b for b in skeleton}
++    under = {by[name]["index"] for name in PIPES if name in by}
++    for b in skeleton:                                          # parents come before their children
++        if b["parent"] in under: under.add(b["index"])
++    body = np.flatnonzero(joint_cells.families(cage) == 0); inverse = f.ptr(f.ptr(f.draw+24)+48)
++    for j in sorted(under):
++        at = start+48*j
++        if not v[at] & 1 and struct.unpack_from("<H", v, at+6)[0] == 0xffff: continue
++        m = np.eye(4); m[:, :3] = np.array([struct.unpack_from("<3f", v, inverse+64*j+16*k) for k in range(4)])
++        k, u, far = cage.locate(np.linalg.inv(m)[3, :3][None], body)
++        v[at+1] &= 2
++        if v[at] & 1 and far[0] <= joint_cells.LOOSE_FAR: v[at] = 1; struct.pack_into("<6H", v, at+4, 0, 0xffff, int(k[0]), *(int(round(x)) for x in np.clip(u[0], 0, 1)*65535))
++        else: v[at] = 0; struct.pack_into("<6H", v, at+4, 0xffff, 0xffff, 0xffff, 0, 0, 0)
++    table = f.ptr(f.ptr(0xE8)+32)
++    for j in sorted(under):                                     # the +0xE8 table: no part any more, and nothing of theirs
++        a, _, c = _u16(v, table+8*j, 3)
++        if c in (12, 13) or a in (32, 33):
++            up = next(b["parent"] for b in skeleton if b["index"] == j); above = _u16(v, table+8*up, 3) if up >= 0 else (0xffff,)*3
++            struct.pack_into("<3H", v, table+8*j, *(above[:2] if above[2] != 0xffff else (0xffff, 0xffff)), 0xffff)
++    for name, (first, second) in REAR.items():
++        j = by[name]["index"]; at = start+48*j; cell = _u16(v, parts+22*second+10)[0]
++        struct.pack_into("<3H", v, table+8*j, second, cell, first)
++        for b in skeleton:
++            if b["parent"] == j: struct.pack_into("<3H", v, table+8*b["index"], second, cell, 0xffff)
++        if not v[at] & 1: raise ValueError(f"Dent cage: {name} has no cell")
++        v[at] = 7; v[at+1] = 4; struct.pack_into("<H", v, at+6, first)
++        for part, flags in ((first, 40), (second, 49)):
++            row = parts+22*part; struct.pack_into("<H", v, row, flags); struct.pack_into("<H", v, row+12, j); struct.pack_into("<H", v, row+14, 0)
++    tie_points(f, {part for pair in REAR.values() for part in pair})                   # their parent is the body now
++    print("Dent cage: the rear doors are parts of their own (12/32, 13/33), the exhaust pipes dent with the body", flush=True)
 diff --git a/compiler/plate_joints.py b/compiler/plate_joints.py
 new file mode 100644
 index 0000000..d00ba79
@@ -5169,6 +5636,317 @@ index 0000000..d00ba79
 +    trade(f, "plate_r", FREE[on])
 +    if on == "bumper": adopt(f, "plate_r", "bumper_r")
 +    return True
+diff --git a/compiler/real_size.py b/compiler/real_size.py
+new file mode 100644
+index 0000000..a2287fc
+--- /dev/null
++++ b/compiler/real_size.py
+@@ -0,0 +1,125 @@
++"""RealCarBodies: a body in its model's own size (1 Jan 2027).
++
++Without config["size"] (or with mode "old") a body is scaled so that its wheelbase is the donor's (2.730 m): most cars come out 6 to 10 % small.
++With it the body is built k times as large as its model (real: k = 1), the game's wheels go to where the body's wheels are (axle_width.widen moves the
++wheel joints and the three wheel tables), the collision shapes follow (moving_parts.body_map), and every place that body.vehicle holds in the car's
++own metres grows with the body. Places that body.vehicle holds in the model's own axes (wheels, seats, steering wheel) need nothing: they are placed
++by the same matrix as the body. The project file is not changed: the build works on a converted copy, so taking "size" out gives the old car again.
++
++config["size"] = {"mode": "real" | "custom" | "game" | "old", "percent": 80..120, "length": metres of the game's car (mode "game"),
++                  "wheelbase": metres of the real car (mode "real"; without it the model's own metres)}
++converted copy: + "axle_at": [y of the front axle, y of the rear axle], "size_k", "size_map": 3 x 4, the car's metres before -> after"""
++import copy
++import math
++
++import numpy as np
++
++DONOR = 2.73013                     # wheelbase of the car the bodies are built on (m)
++LIMITS = (2.3, 3.5)                 # wheelbase as built: outside of this the donor's suspension and cage do not fit (the game's Gresley XT: 3.10)
++PERCENT = (80, 120)
++NATIVE = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], float)      # the game's axes (x right, y ahead, z up) -> those of the placement (y up, z back)
++
++
++def scale(wheelbase, size, length=None):
++    """k: metres as built per metre of the model. wheelbase, length: of the model. size: the key "size"; None or mode "old" = as before"""
++    mode = (size or {}).get("mode") or "old"
++    if mode == "old":
++        return DONOR / wheelbase
++    if mode == "custom":
++        k = min(max(float(size.get("percent", 100)), PERCENT[0]), PERCENT[1]) / 100
++    elif mode == "game":
++        want = float(size.get("length") or 0)
++        k = want / length if want > 2 and length and length > 2 else 1.
++    elif mode == "real":
++        want = float(size.get("wheelbase") or 0)          # the real car's wheelbase, where known: many models are up to 10 % larger than the car
++        k = want / wheelbase if want > 2 and .85 < want / wheelbase < 1.18 else 1.
++    else:
++        raise ValueError(f"Unknown size mode: {mode}")
++    return min(max(k, LIMITS[0] / wheelbase), LIMITS[1] / wheelbase)
++
++
++def _point(A, p):
++    return [round(float(v), 5) for v in A[:3, :3] @ np.asarray(p, float) + A[:3, 3]]
++
++
++def _vector(A, v):
++    return [round(float(x), 5) for x in A[:3, :3] @ np.asarray(v, float)]
++
++
++def _normal(A, n):
++    out = np.linalg.inv(A[:3, :3]).T @ np.asarray(n, float)
++    length = np.linalg.norm(out)
++    return [round(float(x), 5) for x in (out / length if length > 1e-9 else out)]
++
++
++def places(config, A):
++    """config with every place in the car's own metres moved by A (4 x 4, the game's axes)"""
++    new = copy.deepcopy(config)
++    moving = new.get("moving_parts") or {}
++    if "hinges" in moving:
++        moving["hinges"] = {r: _point(A, p) for r, p in moving["hinges"].items()}
++    for lid in (moving.get("extra") or {}).values():
++        if "hinge" in lid:
++            lid["hinge"] = _point(A, lid["hinge"])
++        if "slide" in lid:
++            lid["slide"] = _vector(A, lid["slide"])
++    if "joints" in new:
++        new["joints"] = {n: _point(A, p) for n, p in new["joints"].items()}
++    for plate in (new.get("plates") or {}).values():
++        plate["at"] = _point(A, plate["at"])
++        if "out" in plate:
++            plate["out"] = _normal(A, plate["out"])
++    if isinstance(new.get("headroom"), (int, float)):
++        new["headroom"] = round(min(max(float(new["headroom"]) * float(A[2, 2]), .5), 1.6), 3)
++    return new
++
++
++def model_length(doc, config):
++    """length of the body in the model's own metres (without the wheels)"""
++    from complex_drawable import scene_nodes
++    from vehicle_scene import point
++    instances, _ = scene_nodes(doc, config)
++    z = []
++    for i, m, corner in instances:
++        if corner:
++            continue
++        for p in doc["meshes"][doc["nodes"][i]["mesh"]]["primitives"]:
++            a = doc["accessors"][p["attributes"]["POSITION"]]
++            if "min" in a and "max" in a:
++                z += [point(m, (x, y, w))[2] for x in (a["min"][0], a["max"][0]) for y in (a["min"][1], a["max"][1]) for w in (a["min"][2], a["max"][2])]
++    return max(z) - min(z) if z else None
++
++
++def convert(doc, config, reference):
++    """-> the config to build with. The same object when the car keeps its old size or is converted already"""
++    size = config.get("size")
++    if not size or (size.get("mode") or "old") == "old" or "axle_at" in config:
++        return config
++    from complex_drawable import scene_instances
++    plain = {k: v for k, v in config.items() if k != "size"}
++    before = np.asarray(scene_instances(doc, plain, reference, placement_only=True), float)
++    mounts = {m["bone"][6:]: m["centre"] for m in reference["wheel_mounts"]}
++    front, rear = (mounts["lf"][1] + mounts["rf"][1]) / 2, (mounts["lr"][1] + mounts["rr"][1]) / 2
++    stretch = abs(float(before[2, 2]))                       # metres as built per metre of the model, lengthwise
++    wheelbase = (front - rear) / stretch
++    k = scale(wheelbase, size, model_length(doc, plain) if size.get("mode") == "game" else None)
++    middle = (front + rear) / 2
++    sized = dict(plain, size=size, uniform_fit=True, axle_at=[round(middle + k * wheelbase / 2, 5), round(middle - k * wheelbase / 2, 5)])
++    after = np.asarray(scene_instances(doc, sized, reference, placement_only=True), float)
++    A = np.linalg.inv(NATIVE) @ after @ np.linalg.inv(before) @ NATIVE
++    new = places(sized, A)
++    new["size_k"] = round(float(k), 5)
++    new["size_map"] = [[round(float(v), 6) for v in row] for row in A[:3]]
++    print(f"Real size: {k:.3f} x the model (before {stretch:.3f}), wheelbase {k * wheelbase:.3f} m (was {front - rear:.3f})", flush=True)
++    return new
++
++
++def along(config, reference):
++    """(front, rear): how far each axle goes ahead of the donor's, in metres; (0, 0) for a car in its old size"""
++    if not config.get("axle_at"):
++        return 0., 0.
++    mounts = {m["bone"][6:]: m["centre"] for m in reference["wheel_mounts"]}
++    out = (config["axle_at"][0] - (mounts["lf"][1] + mounts["rf"][1]) / 2, config["axle_at"][1] - (mounts["lr"][1] + mounts["rr"][1]) / 2)
++    if not all(math.isfinite(v) and abs(v) <= .45 for v in out):
++        raise ValueError("The wheels would move more than 45 cm along the car")
++    return out
+diff --git a/compiler/rear_doors.py b/compiler/rear_doors.py
+new file mode 100644
+index 0000000..2167052
+--- /dev/null
++++ b/compiler/rear_doors.py
+@@ -0,0 +1,174 @@
++"""RealCarBodies, rear_doors.py: a four-door body gets real rear doors and real rear seats, so that people get in there as in any car of the game.
++
++The Phoenix has two doors. The game makes a door or a seat for every joint whose name it knows (its bone table at game+0x61F8C50 holds
++the hash of "door_dside_r"; the seat names are hashed in its code), with the way of sitting of a four-door car (heads.py). So joints the
++car has no use for get those names, are moved to their place and get what the front ones have:
++
++  door_dside_r / door_pside_r   were sunvisor_l_mover / _r_mover. Below each hangs one joint (the sun visor itself): that one becomes
++                                the window of the door (more_glass.py renames it to window_lr / window_rr), so the window turns with the door
++  seat_dside_r / seat_pside_r   were bootlight_m and int_fixlight, which the game never asks for by name
++  the opening angle             the drawable's joint limits get a row for each new door, a copy of the front door's
++
++On with config["moving_parts"]["real_doors"] (launcher: doc["doors"], "old" = turned by the plugin as before). Read from the game's files
++and built; whether people get in is to be seen in the game."""
++import copy
++import struct
++
++import numpy as np
++
++from reference_fragment import VIRTUAL, append
++
++DOORS = {"door_left_rear": ("door_dside_r", "sunvisor_l_mover", "door_dside_f"), "door_right_rear": ("door_pside_r", "sunvisor_r_mover", "door_pside_f")}
++SEATS = {"left": ("seat_dside_r", "bootlight_m", "seat_dside_f"), "right": ("seat_pside_r", "int_fixlight", "seat_pside_f")}
++BEHIND_HINGE, BEHIND_FRONT, AHEAD_OF_AXLE, HIGHER = .52, .80, .35, .02   # metres; the Gresley XT: rear seat .52 behind the rear hinge, .57 ahead of the axle, 2 cm higher than the front
++SPARE = ("exhaust_midsec_engineRev", "fuel_door", "cargo_volume", "radiator")   # collision groups that become the doors', the first two that stand alone (the exhaust only when the rear windows took its tips)
++
++
++def wanted(config):
++    moving = config.get("moving_parts") or {}
++    return bool(moving.get("real_doors")) and set(DOORS) <= set(moving.get("extra", {}))
++
++
++def config_for(config):
++    """the config as the compiler takes it: the two rear doors on the game's door joints. The project's own file keeps the old names"""
++    if not wanted(config): return config
++    config = copy.deepcopy(config)
++    for role, (name, _, _) in DOORS.items(): config["moving_parts"]["extra"][role]["joint"] = name
++    return config
++
++
++def seats(doc, config, reference):
++    """{side: where the rear seat stands}: behind the front seat of this body, in front of its rear axle"""
++    import seat_group
++    by = {b["name"]: b for b in reference["drawable"]["skeleton"]}
++    moved = seat_group.anchor_offsets(doc, config, reference) if config.get("apply_seat_anchors") and config.get("seat_preview") else {}
++    axle = config["axle_at"][1] if config.get("axle_at") else min(w["centre"][1] for w in reference["wheel_mounts"])
++    out = {}
++    for side, role in (("left", "door_left_rear"), ("right", "door_right_rear")):
++        front = np.asarray(by[SEATS[side][2]]["pivot"], float) + np.asarray(moved.get(side, (0, 0, 0)), float)
++        hinge = float(config["moving_parts"]["extra"][role]["hinge"][1])
++        y = min(front[1] - BEHIND_FRONT, max(hinge - BEHIND_HINGE, axle + AHEAD_OF_AXLE))
++        out[side] = np.array([front[0], y, front[2] + HIGHER])
++    return out
++
++
++def _stand(f, skeleton, i, pivot):
++    """joint i stands at pivot, not turned, and all that hangs on it stands there with it"""
++    v = f.v; sk = f.ptr(f.draw+24); bones, inverse, local = (f.ptr(sk+x) for x in (40, 48, 56))
++    b = skeleton[i]; up = skeleton[b["parent"]]
++    turn = np.asarray(up["bind_matrix"], float).reshape(4, 4)[:3, :3]
++    own = (np.asarray(pivot, float) - np.asarray(up["pivot"], float)) @ turn.T
++    struct.pack_into("<4f", v, bones+80*i, 0, 0, 0, 1); struct.pack_into("<3f", v, bones+80*i+16, *own)
++    world = np.eye(4); world[:3, :3] = turn; world[3, :3] = pivot       # its own turn is none: it stands as its parent does
++    for row in range(3):
++        struct.pack_into("<3f", v, local+64*i+16*row, *np.eye(3)[row])
++    struct.pack_into("<3f", v, local+64*i+48, *own)
++    back = np.linalg.inv(world)
++    for row in range(4): struct.pack_into("<3f", v, inverse+64*i+16*row, *back[row, :3])
++    if struct.unpack_from("<Q", v, 160)[0]:      # the files with a dent cage: its record of the joint has the place (+16) and the turn (+32) too
++        record = f.ptr(f.ptr(160)+32)+48*i; struct.pack_into("<3f", v, record+16, *pivot)
++        q = np.zeros(4); q[3] = 1
++        if np.abs(turn-np.eye(3)).max() < 1e-5: struct.pack_into("<4f", v, record+32, *q)
++    b["pivot"] = [float(x) for x in pivot]; b["translation"] = [float(x) for x in own]
++    b["bind_matrix"] = world.ravel().tolist() if np.ndim(b["bind_matrix"][0]) == 0 else world.tolist()
++    for c in skeleton:
++        if c["parent"] == i: _stand(f, skeleton, c["index"], pivot)
++
++
++def _flags(f, i, like):
++    """the new joint may do what the one like it may do (turn within limits); the bit "others hang on it" stays its own"""
++    v = f.v; bones = f.ptr(f.ptr(f.draw+24)+40)
++    mine, theirs = (struct.unpack_from("<I", v, bones+80*j+64)[0] for j in (i, like))
++    struct.pack_into("<I", v, bones+80*i+64, (theirs & ~0x1000) | (mine & 0x1000))
++
++
++def moving(f):
++    """joints that may turn or slide by themselves (bit 2 of the second flag word) -> (how many there are, how many the file says)"""
++    v = f.v; sk = f.ptr(f.draw+24); bones = f.ptr(sk+40); n = struct.unpack_from("<H", v, sk+108)[0]
++    return sum(struct.unpack_from("<H", v, bones+80*j+66)[0] >> 2 & 1 for j in range(n)), struct.unpack_from("<H", v, sk+118)[0]
++
++
++def count(f):
++    """writes the number of moving joints into the file. The game makes room for exactly that many; with two doors more than it says, their places lay on top of its table of
++    joints, and it closed when cars were swapped (larp.exe+0x4da5256, 1 Jan 2027)"""
++    struct.pack_into("<H", f.v, f.ptr(f.draw+24)+118, moving(f)[0])
++
++
++def limits(f, pairs):
++    """pairs: {new joint name: name of the one it copies}. A longer table of joint limits (48 bytes a row: lowest, highest, name hash) at the end of the file"""
++    from metadata_control import hash32
++    v = f.v
++    if not struct.unpack_from("<Q", v, f.draw+0x90)[0]: return False
++    head = f.ptr(f.draw+0x90); start = f.ptr(head+0x30); n, room = struct.unpack_from("<II", v, head+0x28)
++    if n != room or not 0 < n < 64: raise ValueError(f"Unexpected table of joint limits: {n} of {room}")
++    rows = [bytes(v[start+48*k:start+48*k+48]) for k in range(n)]
++    by = {struct.unpack_from("<I", r, 32)[0]: r for r in rows}
++    for name, like in pairs.items():
++        if hash32(like) not in by: raise ValueError(f"No joint limits for {like}")
++        if hash32(name) in by: continue
++        row = bytearray(by[hash32(like)]); struct.pack_into("<I", row, 32, hash32(name)); rows.append(bytes(row))
++    f.link(head+0x30, append(v, b"".join(rows))); struct.pack_into("<II", v, head+0x28, len(rows), len(rows))
++    return True
++
++
++def _dent(f, group, joint, part):
++    """the base file's dent cage (root+0xA0) has a row of 12 bytes for each collision group at +0x80: ?, group, joint, part of the cage whose
++    cells the shape's points are in. The joint is the door's now and the part the door's own (part_cages.py)"""
++    v = f.v
++    if not struct.unpack_from("<Q", v, 0xA0)[0]: return
++    r = f.ptr(0xA0)
++    if struct.unpack_from("<H", v, r)[0] != 0x2A3: return
++    rows = f.ptr(r+0x80); hit = [rows+12*k for k in range(struct.unpack_from("<H", v, r+0x88)[0]) if struct.unpack_from("<H", v, rows+12*k+2)[0] == group]
++    if len(hit) > 1: raise ValueError(f"Dent cage: two rows for collision group {group}")
++    for at in hit: struct.pack_into("<HH", v, at+4, joint, part)
++
++
++def groups(f, skeleton, now, composite):
++    """what makes a door of a joint in the game: a collision group with its shape (without one the game knows the door, people get in, but it never
++    swings). Two groups the car can do without get the rear doors' joints and the front doors' mass, and the rear windows hang in them as in the
++    front ones. Their shapes keep their points (the dent cage counts them); moving_parts.collide() lays them into the outline of the rear doors.
++    skeleton: the joints as they are now; now: panels.read_groups() of them -> the groups afterwards"""
++    import panels
++    import part_cages
++    from metadata_control import hash32
++    v = f.v; by = {b["name"]: b for b in skeleton}; table, children = f.ptr(32), f.ptr(40); _, _, _, mats = composite(f)
++    free = [s for s in SPARE if s in now and now[s]["parent"] == "chassis" and len(now[s]["children"]) == 1 and not any(g["parent"] == s for g in now.values())]
++    given = dict(zip((name for name, _, _ in DOORS.values()), free))
++    for name, _, like in DOORS.values():
++        spare = given.get(name)
++        if name in now or spare is None or len(now[like]["children"]) != 1: raise ValueError(f"No spare collision group for {name}")
++        k = now[spare]["group"]; (child,), (source,) = now[spare]["children"], now[like]["children"]
++        struct.pack_into("<I", v, table+112*k+8, hash32(name)); struct.pack_into("<H", v, table+112*k+16, by[name]["index"])
++        a, b = children+80*child, children+80*source; v[a:a+48] = v[b:b+48]          # it weighs what a door weighs
++        struct.pack_into("<3f", v, mats+64*child+48, *by[name]["pivot"]); _dent(f, k, by[name]["index"], part_cages.REAR[name][1])
++    block = now["engineblock"]["group"]
++    for window, door in (("window_rr", "door_pside_r"), ("window_lr", "door_dside_r")):      # the later group first: what stays under the engine block is one run
++        if window not in now or now[window]["parent"] != "engineblock": continue
++        w, k = now[window]["group"], now[given[door]]["group"]; first, size = (struct.unpack_from("<H", v, table+112*block+o)[0] for o in (20, 24))
++        if w != first+size-1 or k >= w: print(f"Note: the window of {door} stays behind when the door opens", flush=True); continue
++        struct.pack_into("<H", v, table+112*block+24, size-1); struct.pack_into("<H", v, table+112*w+22, k)
++        struct.pack_into("<H", v, table+112*k+20, w); struct.pack_into("<H", v, table+112*k+24, 1)
++    print("Real rear doors, collision groups:", ", ".join(f"{name} in group {now[given[name]]['group']}" for name, _, _ in DOORS.values()), flush=True)
++    return panels.read_groups(f, skeleton)
++
++
++def put(f, reference, doc, config):
++    """renames, places and equips the joints in this file; -> the reference with its skeleton as it is now"""
++    import more_glass
++    reference = {**reference, "drawable": {**reference["drawable"], "skeleton": copy.deepcopy(reference["drawable"]["skeleton"])}}
++    skeleton = reference["drawable"]["skeleton"]; by = {b["name"]: b for b in skeleton}; extra = config["moving_parts"]["extra"]
++    at = seats(doc, config, reference)
++    todo = [(spare, name, like, np.asarray(extra[role]["hinge"], float)) for role, (name, spare, like) in DOORS.items()]
++    todo += [(spare, name, like, at[side]) for side, (name, spare, like) in SEATS.items()]
++    for spare, name, like, _ in todo:
++        if spare not in by or like not in by or name in by: raise ValueError(f"No spare joint {spare} for {name}")
++    sk = f.ptr(f.draw+24)
++    more_glass.rename(f, sk, {by[spare]["index"]: name for spare, name, _, _ in todo})
++    for spare, name, like, pivot in todo:
++        b = by[spare]; b["name"] = name
++        _flags(f, b["index"], by[like]["index"])
++        _stand(f, skeleton, b["index"], pivot)
++    limits(f, {name: like for _, (name, _, like) in DOORS.items()})
++    count(f)
++    print("Real rear doors:", ", ".join(f"{name} on joint {by[spare]['index']} at {np.round(p, 3).tolist()}" for spare, name, _, p in todo), flush=True)
++    return reference
 diff --git a/compiler/rims.py b/compiler/rims.py
 new file mode 100644
 index 0000000..100c81f
@@ -5522,7 +6300,7 @@ index 8e8f4fd..3547bb3 100644
      for uv in uvs:
          if len(uv) != 2 or not all(map(math.isfinite, uv)):
 diff --git a/research/import_reference_vehicle.py b/research/import_reference_vehicle.py
-index d212601..86585f2 100644
+index d212601..13f2875 100644
 --- a/research/import_reference_vehicle.py
 +++ b/research/import_reference_vehicle.py
 @@ -60,7 +60,7 @@ def main():
@@ -5556,17 +6334,19 @@ index d212601..86585f2 100644
              led_slots=front_variants(manifest["sourceAppearance"],led_regions,config.get("material_overrides") or {},white_leds)
              apply_edits(manifest["sourceAppearance"],edits,led_slots,white_leds,{})
              for suffix,grid in (("_hi",0),("_mid",.025),("",.08)):
-@@ -114,6 +121,9 @@ def main():
+@@ -114,6 +121,11 @@ def main():
                  lamp_map=selected
                  print(f"{name}: {len(selected)} lamp primitives (state response unverified)",flush=True)
                  fragment=ReferenceFragment(path)
-+                if config.get("axle_out"):
++                from real_size import along              # RealCarBodies: real size moves the axles along the car too
++                ahead=along(config,reference)
++                if config.get("axle_out") or any(ahead):
 +                    from axle_width import widen
-+                    widen(fragment,reference,config["axle_out"])
++                    widen(fragment,reference,config.get("axle_out") or (0.,0.),ahead)
                  from lamp_pose import translate, aim_headlights
                  import numpy as np
                  from emitter_layout import layout as emitter_layout, compile_layout
-@@ -124,15 +134,49 @@ def main():
+@@ -124,15 +136,52 @@ def main():
                  positions,owners,aims=compile_layout(records,config,placement,candidates)
                  translate(fragment,bones,positions)
                  aim_headlights(fragment,bones,positions,owners,aims)
@@ -5583,6 +6363,9 @@ index d212601..86585f2 100644
 +                    mp=config.get("moving_parts") or {}
 +                    skeleton=copy.deepcopy(reference["drawable"]["skeleton"]); reference={**reference,"drawable":{**reference["drawable"],"skeleton":skeleton}}
 +                    plate_joints.put(fragment,skeleton,config["plates"],{HINGE[r]:p for r,p in mp["hinges"].items()} if mp.get("hinges") and mp.get("move_hinges",True) else None,panels.read_groups(fragment,skeleton))
++                if (config.get("moving_parts") or {}).get("real_doors"):      # RealCarBodies: rear doors and rear seats of the game's own (compiler/rear_doors.py)
++                    import rear_doors
++                    if rear_doors.wanted(config): reference=rear_doors.put(fragment,reference,doc,config)
                  print("Positioned lamp assemblies:", ", ".join(sorted(positions)),flush=True)
                  compiler=material_compiler(fragment,reference["drawable"],out,args.base_color_tools)
 +                # RealCarBodies: smaller pictures further away, none for materials no part uses
@@ -5617,7 +6400,7 @@ index d212601..86585f2 100644
                  count=writer.replace(doc,binary,config,reference,grid,source_keys(doc,surfaces),source_keys(doc,led_slots))
                  for role,(gap,edge) in writer.hinges.items():
                      # Advisory fit margins, independent of the native motion limits.
-@@ -152,6 +196,18 @@ def main():
+@@ -152,6 +201,18 @@ def main():
                  if config.get("wheel_source", "imported") == "native":
                      from vehicle_fit import orient_right_wheels
                      fragment.v=bytearray(orient_right_wheels(fragment.v))
@@ -6861,7 +7644,7 @@ index 0000000..88615f8
 +        raise damaged("joints of the points")
 +    return result, faces
 diff --git a/studio/project.py b/studio/project.py
-index 6c383a5..f06093d 100644
+index 6c383a5..62349ad 100644
 --- a/studio/project.py
 +++ b/studio/project.py
 @@ -31,7 +31,8 @@ def save(p,obj):
@@ -6913,7 +7696,21 @@ index 6c383a5..f06093d 100644
  def compile_project(p):
      paths=native_build_inputs(p.get("template","phoenix"),
                                retained=p.get("config",{}).get("retain_donor_windows",False))
-@@ -391,12 +424,16 @@ def compile_project(p):
+@@ -384,6 +417,13 @@ def compile_project(p):
+         else:
+             raise ValueError("Wheel labels contradict assigned corners. Check vehicle orientation and wheel roots.")
+     import import_reference_vehicle, startup_package
++    if (p["config"].get("size") or {}).get("mode") not in (None,"old"):   # RealCarBodies: real size (compiler/real_size.py); the project file keeps the old places
++        import real_size
++        from reference_data import reference as load_reference
++        p=dict(p,config=real_size.convert(read_geometry_source(Path(p["source"]))[0],p["config"],load_reference(p["template"]+".zft")[1]))
++    if (p["config"].get("moving_parts") or {}).get("real_doors"):   # RealCarBodies: compiler/rear_doors.py
++        import rear_doors
++        p=dict(p,config=rear_doors.config_for(p["config"]))
+     src=Path(p["source"]).resolve()
+     model=p["model"]
+     tmp=Path(tempfile.mkdtemp(prefix=model+"-",dir=package_storage.builds(HOME,write=True)))
+@@ -391,12 +431,16 @@ def compile_project(p):
      raw=tmp/"resources"
      build_events.stage("Source geometry and material analysis")
      if not build_events.on_stage: print("25  Building geometry, materials and three native LODs",flush=True)
@@ -6936,7 +7733,7 @@ index 6c383a5..f06093d 100644
      build_events.stage("Metadata generation")
      if not build_events.on_stage: print("80  Linking local reference metadata",flush=True)
      finish(p,raw,tmp/"native")
-@@ -405,6 +442,7 @@ def compile_project(p):
+@@ -405,6 +449,7 @@ def compile_project(p):
      check_package(tmp/"native",model)
      from occupant_pose import record_build
      record_build(p,tmp)
@@ -7498,10 +8295,10 @@ index 0000000..8c31937
 +        for off in offsets: struct.pack_into("<f", blocks[block], at+off, value/factor)
 diff --git a/vehicle_runtime/heads.py b/vehicle_runtime/heads.py
 new file mode 100644
-index 0000000..c290af3
+index 0000000..045e581
 --- /dev/null
 +++ b/vehicle_runtime/heads.py
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,50 @@
 +"""RealCarBodies, heads.py: how people sit in our bodies and how much room they have above them; both stand in the car's record in the start file, so no car has to be built again.
 +All our bodies are made from the '77 Phoenix, a low two-seater, and got its numbers. Game 1.0.2.1, measured in the game on 27 Dec 2026 with 22 different records:
 +- "minSeatHeight" (+784): from the seat point to the roof inside; the game flattens hair and leaves out hats that would go through the roof. Phoenix 0.771, Jugular 0.814, Toros 0.886,
@@ -7514,7 +8311,7 @@ index 0000000..c290af3
 +AT, FREE = 784, 10.
 +ENTRY, LAYOUT = 240, 256
 +OWN = (0xb831a56a, 0xf55e6dcf)                     # the Phoenix's
-+LIKE = {"suv": ("gresleyxt", 0x2c5c9847)}          # the original car that people sit like in, and its layout_car_suv
++LIKE = {"suv": ("gresleyxt", 0x2c5c9847), "sedan": ("jugular", 0x5633cf1b)}   # the original car that people sit like in, and its layout (layout_car_suv, the sedans')
 +
 +def _settings(cars, key, good):
 +    out = {}
@@ -7527,7 +8324,12 @@ index 0000000..c290af3
 +    return {m: float(h) for m, h in _settings(cars, "headroom", lambda h: isinstance(h, (int, float)) and math.isfinite(h) and .5 <= h <= 1.6).items()}
 +def seatings(cars=ROOT/"cars"):
 +    """{model name: the way of sitting}, only of cars that do not sit like the Phoenix"""
-+    return _settings(cars, "seating", lambda k: k in LIKE)
++    out = _settings(cars, "seating", lambda k: k in LIKE)
++    for d in sorted(cars.iterdir()) if cars.is_dir() else ():      # real rear doors (rear_doors.py) want a way of sitting with four seats
++        m = _read(d/"body.vehicle", {}) if d.is_dir() else {}
++        want = _read(d/"doors-made.json", {}) if d.is_dir() else {}
++        if m.get("model") and (want.get("real") or ((m.get("config") or {}).get("moving_parts") or {}).get("real_doors")): out.setdefault(m["model"], "sedan")
++    return out
 +
 +def lift(body, models, have=None, opened=None, say=print, sit=None):
 +    """-> the start file with the roof heights and the ways of sitting of these models"""

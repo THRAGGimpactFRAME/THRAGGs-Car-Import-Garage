@@ -157,7 +157,13 @@ class Cockpit(ToolPage):
         """the driver's eyes and a point ahead of them, in the axes of the car file"""
         live, _ = self.now("left", cockpitdata.offsets(self.win.doc))
         if live is None: return None
-        head = people().body(self.kind(), live)[1]; at = self.place.source(live+head+[0, .075, .035]); return at, at+np.array([0, -.06, -1.])*.5
+        head = people().body(self.kind(), live)[1]; at = self.place.source(live+head+[0, .075, .035]); at = self.under_roof(at); return at, at+np.array([0, -.10, -1.])*.5
+    def under_roof(self, at, room=.15):
+        """the eyes a little lower (6 cm at most) when the roof or the sun visor is right above them"""
+        s = self.win.view.scene
+        if not s: return at
+        m = s.pos[s.tri].mean(1); d = m-at; above = d[(np.abs(d[:, 0]) < .18) & (d[:, 2] > -.34) & (d[:, 2] < .08) & (d[:, 1] > .02) & (d[:, 1] < .4), 1]
+        return at-np.array([0, float(np.clip(room-np.percentile(above, 3), 0, .06)), 0]) if len(above) > 8 else at
     def inside(self):
         e = self.eye(); view = self.win.view
         if e is None or not view.scene: return self.win.hint("The driver's seat was not found in this car.")

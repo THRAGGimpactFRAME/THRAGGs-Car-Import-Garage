@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QDialog, QFileDialog, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QVBoxLayout
 import progress, steps      # steps first: it knows where places.py is
-import places
+import places, runnerbox
 from ui import APP, GOOD, Task, button, label, row
 
 def needed():
@@ -21,59 +21,66 @@ def problems():
 def lmb_wrong():
     """"" = a good LMB is chosen, else the sentence for the user"""
     p = places.lmb()
-    if not p: return "Choose your LMB folder first."
-    r = places.look(p); return "" if r["ok"] else r["why"]
+    if not p: return "Choose the folder of the program that starts your game first (LMB, Tequila or CNF)."
+    r = places.look(p, every=True, newer=True); return "" if r["ok"] else r["why"]
 def ready(): return not lmb_wrong() and not needed()
 
 
 class SetUp(QDialog):
-    """.moved = another LMB than before was chosen"""
+    """.moved = another LMB than before was chosen; .again = the cars have to go into the same one once more"""
     line, over = Signal(float, str), Signal(int, str)
     def __init__(self, parent=None):
-        super().__init__(parent); self.setWindowTitle("Set up"); self.setMinimumWidth(620); self.was = places.lmb(); self.moved = False; self.good = None; self.p = None; self.stopped = False; self.search = None; self.off = False
-        v = QVBoxLayout(self); v.setContentsMargins(22, 18, 22, 18); v.setSpacing(10); new = bool(needed()) or not self.was; self.title = label("Set up the launcher" if new else "Your LMB folder", "h1"); v.addWidget(self.title)
-        v.addWidget(label("Your cars go into LMB (LarpMoreBetter), the program that starts your GTA 6. Which one do you play with?", "dim"))
-        self.list = QListWidget(); self.list.setObjectName("box"); self.list.setFixedHeight(104); v.addWidget(self.list); self.list.currentItemChanged.connect(lambda *_: self.look()); self.said = label(""); self.other = button("Choose another folder…", self.choose); h = row(self.said, self.other, gap=12); h.setStretch(0, 1); v.addLayout(h); self.said.setMinimumHeight(38); self.out = button("Take the cars out of this LMB", self.cars_out); v.addLayout(row(None, self.out)); self.out.hide()
+        super().__init__(parent); self.setWindowTitle("Set up"); self.setMinimumWidth(620); self.was = places.lmb(); self.moved = self.again = False; self.good = None; self.p = None; self.stopped = False; self.search = None; self.off = False
+        v = QVBoxLayout(self); v.setContentsMargins(22, 18, 22, 18); v.setSpacing(10); new = bool(needed()) or not self.was; self.title = label("Set up the launcher" if new else "Where you play", "h1"); v.addWidget(self.title)
+        v.addWidget(label("Your cars go into the program that starts your GTA 6: LMB (LarpMoreBetter), Tequila or CNF. Which one do you play with?", "dim"))
+        self.list = QListWidget(); self.list.setObjectName("box"); self.list.setFixedHeight(104); v.addWidget(self.list); self.list.currentItemChanged.connect(lambda *_: self.look()); self.said = label(""); self.other = button("Choose another folder…", self.choose); self.more = button("Other runner (experimental)…", self.add_other, "flat", "A program that starts GTA 6 and is not in the list."); h = row(self.said, self.other, gap=12); h.setStretch(0, 1); v.addLayout(h); self.said.setMinimumHeight(38); self.out = button("Take the cars out again", self.cars_out); self.box = runnerbox.StateBox(self.checked, self.put_again); v.addWidget(self.box); self.box.hide(); v.addLayout(row(self.more, None, self.out)); self.out.hide()
         self.first = label("The first setup", "h2"); self.why = label("The launcher reads the parts it needs from your own GTA 6. This happens once and takes a few minutes. Your game files stay as they are, and nothing is sent anywhere.", "dim"); self.agree = QCheckBox("This is my own copy of GTA 6, and the launcher may read its files on this PC."); self.agree.setChecked(bool(places.read().get("agreed"))); self.agree.toggled.connect(self.buttons)
         self.now = label("", "dim"); self.meter = QProgressBar(); self.meter.setTextVisible(False); self.meter.setFixedHeight(6); self.meter.setRange(0, 1000); self.part = [self.first, self.why, self.agree]; [v.addWidget(x) for x in (*self.part, self.now, self.meter)]; self.now.hide(); self.meter.hide()
-        self.no = button("Later" if new else "Cancel", self.reject); self.yes = button("", self.go, "main"); self.yes.setDefault(True); v.addLayout(row(None, self.no, self.yes)); self.line.connect(self.tell, Qt.QueuedConnection); self.over.connect(self.ended, Qt.QueuedConnection)
+        v.addStretch(); self.no = button("Later" if new else "Cancel", self.reject); self.yes = button("", self.go, "main"); self.yes.setDefault(True); v.addLayout(row(None, self.no, self.yes)); self.line.connect(self.tell, Qt.QueuedConnection); self.over.connect(self.ended, Qt.QueuedConnection)
         if self.was: self.put(self.was, True)
+        for p, r in (places.read().get("others") or {}).items(): self.put(r.get("path") or p) if os.path.isdir(p) else None
         self.buttons(); self.seek()
     # ---- the folder ----
     def seek(self):
-        self.said.setText("Looking for LMB on this PC…") if not self.list.count() else None
+        self.said.setText("Looking for LMB, Tequila and CNF on this PC…") if not self.list.count() else None
         def found(rows):
             self.search = None
             if self.off: return
             self.found(rows)
-        self.search = Task(lambda task: places.find(stop=lambda: self.off, each=task.half), found, lambda p: self.put(p) if not self.off else None)
+        self.search = Task(lambda task: places.find(stop=lambda: self.off, each=task.half, every=True), found, lambda p: self.put(p) if not self.off else None)
     def found(self, rows):
         for p in rows or []: self.put(p)
-        if not self.list.count(): self.said.setText("No LMB was found. Press \"Choose another folder…\" and show the folder that has larp-launcher.exe in it."); self.said.setObjectName("warn"); self.said.setStyle(self.said.style())
+        if not self.list.count(): self.said.setText("Nothing was found. Press \"Choose another folder…\" and show the folder of LMB, Tequila or CNF."); self.said.setObjectName("warn"); self.said.setStyle(self.said.style())
         elif not self.list.currentItem(): self.list.setCurrentRow(0)
     def put(self, p, take=False):
         p = str(p); i = next((self.list.item(k) for k in range(self.list.count()) if os.path.normcase(self.list.item(k).data(Qt.UserRole)) == os.path.normcase(p)), None)
-        if not i: i = QListWidgetItem(p); i.setData(Qt.UserRole, p); i.setToolTip(p); self.list.addItem(i)
+        if not i: i = QListWidgetItem(self.named(p)); i.setData(Qt.UserRole, p); i.setToolTip(p); self.list.addItem(i)
         if take or not self.list.currentItem(): self.list.setCurrentItem(i)
+    def named(self, p): k = places.kind(p); return f"{'Other (experimental)' if k == 'other' else places.NAMES[k]}   {p}" if k else p
+    def add_other(self):
+        d = runnerbox.OtherRunner(self)
+        if d.exec(): self.put(d.path, True); self.list.currentItem().setText(self.named(d.path)); self.look()
+    def checked(self, r): self.buttons(); self.fit_in()
+    def put_again(self): self.again = True; self.go()
     def choose(self):
-        p = QFileDialog.getExistingDirectory(self, "Your LMB folder", self.path() or "C:/")
+        p = QFileDialog.getExistingDirectory(self, "The folder of LMB, Tequila or CNF", self.path() or "C:/")
         if p: self.put(places.base(os.path.normpath(p)), True)
     def cars_out(self):
         """an LMB that was updated under our cars: so that the game starts again. The cars stay in the launcher"""
         try:
             if steps.game_running(): raise steps.Problem("GTA 6 is running. Close the game first.")
-            steps.run("tolmb.py", "remove", self.path(), log="tolmb-out.log"); self.look(); self.said.setText("The cars are out. This LMB starts as it came. "+self.said.text())
+            steps.run(Path(__file__).with_name("runners.py"), "remove", self.path(), log="tolmb-out.log"); self.look(); self.said.setText("The cars are out. It starts as it came. "+self.said.text())
         except steps.Problem as e: self.said.setText(str(e))
     def path(self): i = self.list.currentItem(); return i.data(Qt.UserRole) if i else ""
     def look(self):
-        p = self.path(); r = places.look(p) if p else None; self.good = r if r and r["ok"] else None
-        self.said.setText(f"LMB {r['version']} · GTA 6 in {r['game']}" if self.good else r["why"] if r else ""); self.said.setObjectName("dim" if self.good else "warn"); self.said.setStyle(self.said.style()); self.out.setVisible(bool(r and r.get("out"))); self.buttons()
+        p = self.path(); r = places.look(p, every=True, newer=True) if p else None; self.good = r if r and r["ok"] else None
+        self.said.setText((f"LMB {r['version']}" if r.get("kind", "lmb") == "lmb" else r["version"])+f" · GTA 6 in {r['game']}" if self.good else r["why"] if r else ""); self.said.setObjectName("dim" if self.good else "warn"); self.said.setStyle(self.said.style()); self.out.setVisible(bool(self.good and (r.get("kind") == "other" or r["version"] == "new version") and (places.bodies(p)/"installed.json").is_file())); self.box.ask(p if self.good else "", True); self.buttons()
     def fit_in(self):
         """as high as its text needs; never smaller than it is"""
         self.layout().activate(); h = self.layout().totalHeightForWidth(self.width()); self.resize(self.width(), max(self.height(), h)) if h > self.height() else None
     def buttons(self, *_):
         if self.p: return
-        todo = bool(needed()); [x.setVisible(todo) for x in self.part]; self.yes.setText("Set up" if todo else "Use this LMB"); self.yes.setEnabled(bool(self.good) and (not todo or self.agree.isChecked()))
+        todo = bool(needed()); [x.setVisible(todo) for x in self.part]; self.yes.setText("Set up" if todo else "Use this one"); self.yes.setEnabled(bool(self.good) and not self.box.busy() and (self.box.now or {}).get("state") != "no" and (not todo or self.agree.isChecked()))
     # ---- the button ----
     def go(self):
         if not self.good: return

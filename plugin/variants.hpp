@@ -1,6 +1,8 @@
 // variants.hpp: a section of our own ("Variants") in the game's car mod shop, next to Pro Builds and Wheel Kits.
 // The shop's pages are a data tree in the item database (game 1.0.2.1); a new page is a new node in it. See tools/scratch-modshop/REPORT.md.
 #pragma once
+#include "carry.hpp"
+#include <bitset>
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
@@ -61,12 +63,12 @@ inline int add_tile(uint32_t slot = kSlot, uint32_t like = kBodyKit, bool drop =
 namespace rcb::shop {
 // Our pages: "Variants" and the others (livery, logo, colors, lights...). Each has a slot number and a tile of its own. For the car in the shop each page
 // gets as many rows as it needs; a row = a stand-in (a real part that fits every car) and a text.
-inline constexpr unsigned kRows = 40, kP = 60 /* at most 64: "want" has one bit for each page; and with the game's own up to 30 tiles they must fit in Tab::all */, kParts = unsigned(std::size(kStandIns));
+inline constexpr unsigned kRows = 40, kP = 96 /* with the game's own up to 30 tiles they must fit in Tab::all */, kParts = unsigned(std::size(kStandIns));
 static_assert(kParts == kWholeN + kFrontN + kRearN && std::size(kWords) > kP + 100);   // words: a tile each, then one for each different text of the rows and sentences
 inline constexpr uint32_t slot_of(unsigned p) { return kSlot + p; }
 // The words of tiles, rows and sentences. Borrowed (until 29 Dec 2026): texts the game has, given back after each visit (kWords). Own: numbers of our own, joaat("rcb_shop_text_000") and so on, that the game does not know;
 // VISE::_TEXT_SET gives them words and keeps a copy for the whole session, so nothing has to be given back. text_way_now() in modded_bodies.cpp decides which. Number 0 is never shown: it is there to try the call.
-inline constexpr unsigned kWordN = unsigned(std::size(kWords)), kOwnN = 340;   // borrowed texts; numbers of our own (VISE keeps 512). The two car names are kWordN - 1 and - 2 in both
+inline constexpr unsigned kWordN = unsigned(std::size(kWords)), kOwnN = 420;   // borrowed texts; numbers of our own (VISE keeps 512). The two car names are kWordN - 1 and - 2 in both
 struct OwnWords { uint32_t at[kOwnN]; };
 inline constexpr OwnWords kOwn = [] { OwnWords w{};
     for (unsigned i = 0; i < kOwnN; ++i) { uint32_t x = 0; const auto add = [&x](char c) { x += static_cast<uint8_t>(c); x += x << 10; x ^= x >> 6; }; for (const char* s = "rcb_shop_text_"; *s; ++s) add(*s);
@@ -97,21 +99,21 @@ inline std::atomic<int> open{-1};            // the page of ours that was listed
 inline std::atomic<int> viewed{-1};          // the page of ours that is really open: the shop lists it, then asks for the worn part; scrolling past or going back only lists
 inline int page_of(uint32_t slot) { for (unsigned p = 0; p < kP; ++p) if (slot_of(p) == slot && rows[p]) return int(p); return -1; }
 inline const StandIn& stand_in(int p, int r) { return kStandIns[pages[p].part[r]]; }
-struct Tab { uint16_t n; Node tile[kP], leaf[kP]; Node* one[kP]; Node* all[96]; }; static_assert(30 + kP <= 96 && kP <= 64);
+struct Tab { uint16_t n; Node tile[kP], leaf[kP]; Node* one[kP]; Node* all[128]; }; static_assert(30 + kP <= 128);
 inline uint8_t tile_order[kP]{}; inline bool ordered = false;   // the order of our tiles in the shop, filled by the plugin; without it: as the pages are numbered
 inline Tab tabs[2];
-inline int show_tiles_raw(uint64_t want) {     // our tiles behind the game's own in "Pro Builds"; bit p of want = page p. 1 = there, 0 = shop data not loaded, -1 = not as expected
+inline int show_tiles_raw(const std::bitset<kP>& want) {     // our tiles behind the game's own in "Pro Builds"; bit p of want = page p. 1 = there, 0 = shop data not loaded, -1 = not as expected
     Db* d = db(); if (!d) return 0; int good = 0;
     for (int i = 0; i < 2; ++i) { Node* tab = kits(d, kRoots[i]); if (!tab) continue; auto& t = tabs[i];
         if (tab->kids != t.all) {
             Node* o = kid(tab->kids, tab->n, kBodyKit); if (!o || o->type != kTileType || o->n != 1 || !o->kids || !o->kids[0] || tab->n > 30) return -1;
             t.n = tab->n; memcpy(t.all, tab->kids, tab->n * sizeof(Node*));
             for (unsigned p = 0; p < kP; ++p) { t.leaf[p] = *o->kids[0]; t.leaf[p].key = slot_of(p); t.tile[p] = *o; t.tile[p].key = tile_of(p); t.one[p] = &t.leaf[p]; t.tile[p].kids = &t.one[p]; t.tile[p].ents = nullptr; t.tile[p].nEnts = t.tile[p].capEnts = 0; } ++built; }
-        uint16_t n = t.n; for (unsigned i2 = 0; i2 < kP; ++i2) if (const unsigned p = ordered ? tile_order[i2] : i2; want >> p & 1) { t.tile[p].key = tile_of(p); t.all[n++] = &t.tile[p]; }
+        uint16_t n = t.n; for (unsigned i2 = 0; i2 < kP; ++i2) if (const unsigned p = ordered ? tile_order[i2] : i2; want[p]) { t.tile[p].key = tile_of(p); t.all[n++] = &t.tile[p]; }
         tab->kids = t.all; tab->cap = tab->n = n; ++good; }
     return good ? 1 : -1;
 }
-inline int show_tiles(uint64_t want) {
+inline int show_tiles(const std::bitset<kP>& want) {
     __try { reinterpret_cast<void (*)(void*)>(base() + 0x4B40)(base() + 0x0AAD44E0); int r = -1; __try { r = show_tiles_raw(want); } __finally { reinterpret_cast<void (*)(void*)>(base() + 0x04D9DAB0)(base() + 0x0AAD44E0); } return r; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return -2; }
 }
@@ -190,7 +192,7 @@ inline bool in_shop() { return scripts_ok ? script_now() == shop_script : indoor
 inline uint32_t base_part(int p) { if (mixed[p]) return 0; const int r = bought_row[p].v >= 0 ? bought_row[p].v.load() : worn_row[p].v.load(); return r >= 0 && r < int(rows[p]) ? stand_in(p, r).part : 0; }
 inline int sign_of(uint32_t item) { if (live && !mine && item) for (int p = 0; p < int(kP); ++p) if (rows[p] && base_part(p) == item) return in_shop() ? p : -1; return -1; }
 // While we are in the shop such a part is missing on the game's own page (hk_items). These ten the game does not sell anyway (only sell_everywhere made them ready), so they come first.
-inline constexpr uint32_t kSpare[] = {0x094b7189, 0x00c2ad42, 0x00f1dd2e, 0x0af12546, 0x0b4bf9d8, 0x0b53f483, 0x0f976910, 0x0871ffa1, 0x091a58b2, 0x070d841b};
+inline constexpr auto& kSpare = rcb::carry::kNeverSold;   // carry.hpp
 inline std::atomic<uint32_t> on_car[4]{};   // what the car really wears in the four places: never a stand-in
 // A registered car (28 Dec): its parts are items in the player's inventory. The shop leaves out the rows with one of the ten above there, so such a car gets none of them.
 inline std::atomic<bool> registered{false};
@@ -434,6 +436,17 @@ inline unsigned parts_for(uint64_t lo, uint64_t hi, uint32_t slot, uint32_t (&fo
         reinterpret_cast<void (*)(uint32_t, uint32_t, void*, Out*)>(o_items.load())(*reinterpret_cast<uint32_t*>(ent + 0x9C), slot, &any, &o);
         unsigned n = 0; for (; n < o.count && n < 32; ++n) found[n] = *reinterpret_cast<uint32_t*>(got[n] + 0x20); return n;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+// Does the game's list of this place for this car hold this part? (parts_for gives the first 32 only, window stickers have more)
+inline bool sells(uint64_t lo, uint64_t hi, uint32_t slot, uint32_t item) {
+    static constexpr uint8_t p[] = {0x56,0x48,0x83,0xEC,0x20,0xE8,0x76,0x22,0x70,0xFF,0x48,0x85,0xC0,0x74,0x1E,0x48}; if (!bytes_at(0x00D35050, p, sizeof p) || !o_items) return false;
+    __try {
+        uint64_t pair[2]{lo, hi}; auto* ent = reinterpret_cast<uint8_t* (*)(void*)>(base() + 0x00D35050)(pair); if (!ent) return false;
+        static uint8_t* got[512]; static uint32_t kinds[48]; for (uint32_t k = 0; k < 48; ++k) kinds[k] = k;
+        Out o{512, 0, got}; struct { uint32_t cap, n; void* p; uint64_t z[4]; } any{48, 48, kinds, {}};
+        reinterpret_cast<void (*)(uint32_t, uint32_t, void*, Out*)>(o_items.load())(*reinterpret_cast<uint32_t*>(ent + 0x9C), slot, &any, &o);
+        for (unsigned n = 0; n < o.count && n < 512; ++n) if (*reinterpret_cast<uint32_t*>(got[n] + 0x20) == item) return true; return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 inline std::string not_in;                     // places without which the pages still work, for the log
 inline std::string hook() {                  // "" = all four are in; another game version changes nothing at all

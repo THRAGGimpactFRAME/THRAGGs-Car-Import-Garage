@@ -190,6 +190,23 @@ def apply(path,out=None,look=False,tails=False):
             rows=np.flatnonzero(tri==t); mat=c.j["meshes"][mi]["primitives"][pi]["material"]
             moves.append((k,mat,t,rows)); count[mat,t]=count.get((mat,t),0)+len(rows)
             if t[0]=="i" and look!="rows": s,w=average(k,rows); o=tone.setdefault((mat,t),[0,0]); o[0]=o[0]+s; o[1]+=w      # the colors are only for the materials
+    # rear seats that hang together with the rest of the inside (one long piece, so "trim"): only when no rear bench was found, then what is made of the front seats' materials and lies where the rear seats are
+    if not hand&{"color_seats","color_trim","seats_rear"}:
+        def surface(k,rows):
+            e=P[k][2][P[k][3][rows]]; return e.mean(1),np.linalg.norm(np.cross(e[:,1]-e[:,0],e[:,2]-e[:,0]),axis=1)/2
+        got={}; rear=0
+        for k,mat,t,rows in moves:
+            if t=="is": q,s=surface(k,rows); got[mat]=got.get(mat,0)+s.sum(); rear+=s[(q[:,2]>zf+1.9)&(np.abs(q[:,0]-mid[0])<.6*half)].sum()
+        seat={mat for mat,s in got.items() if s>1 and not NOSEAT.search(c.M[mat].get("name",""))} if rear<1 else set()      # 1 m2
+        more=[]
+        for n,(k,mat,t,rows) in enumerate(moves):
+            if t!="it" or mat not in seat or forced[k]: continue
+            q,_=surface(k,rows); h=(q[:,1]-lo[1])/span[1]
+            back=(np.abs(q[:,0]-mid[0])<.66*half)&(q[:,2]>zf+1.65)&(q[:,2]<zf+2.8)&(h>.2)&(h<.8)
+            if back.sum()<FEW: continue
+            moves[n]=(k,mat,t,rows[~back]); more.append((k,mat,"is",rows[back])); count[mat,t]-=int(back.sum()); count[mat,"is"]=count.get((mat,"is"),0)+int(back.sum())
+            if look!="rows": s,w=average(k,rows[back]); o=tone.setdefault((mat,"is"),[0,0]); o[0]=o[0]+s; o[1]+=w
+        moves=[x for x in moves if len(x[3])]+more
     if look=="rows": return [(*P[k][:2],mat,t,rows) for k,mat,t,rows in moves]
     small={x for x,n in count.items() if x[1][0]=="i" and n<FEW}; moves=[x for x in moves if (x[1],x[2]) not in small]
     room=MOST-len(c.M)-len(SHADES)-len({(x[1],x[2]) for x in moves if x[2][0]!="i"}); some=sorted({(count[x[1],x[2]],x[1],x[2]) for x in moves if x[2][0]=="i"},reverse=True); drop={(m,t) for _,m,t in some[max(room,0):]}     # the smallest pieces of the inside stay as they are

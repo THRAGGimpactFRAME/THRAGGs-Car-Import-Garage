@@ -8,8 +8,8 @@ These steps were written from the code and the working project. They were not ru
 
 ## 1. The game
 
-1. Install LMB 0.9.1 and VISE. Start the game once and play for a moment.
-2. Make a backup of `<LMB folder>`, saves included.
+1. Install LMB 0.9.1 and VISE. Start the game once and play for a moment. You play with Tequila 1.1.0 or CNF 2.0? Then that one, with VISE; see also parts 7 and 8.
+2. Make a backup of its folder and of your saves.
 
 ## 2. Other people's projects
 
@@ -85,9 +85,16 @@ cmake -S plugin -B build/plugin-final -A x64
 cmake --build build/plugin-final --config Release --target modded_bodies
 ```
 
+**The start-up part for CNF and Tequila** (only for these two):
+
+```bash
+cmake -S src/cnf-host -B build/cnf-host -A x64
+cmake --build build/cnf-host --config Release
+```
+
 `-DRCB_TEST=ON` (use another folder, `build/plugin`) adds the test commands and `probe.dll`. Use it only in a separate test copy of LMB.
 
-The code expects the results at `build/main091/larp_runtime.dll` and `build/plugin-final/Release/modded_bodies.asi`.
+The code expects the results at `build/main091/larp_runtime.dll`, `build/plugin-final/Release/modded_bodies.asi` and `build/cnf-host/Release/car_host.dll`.
 
 ## 5. The list of GTA VI cars
 
@@ -102,17 +109,17 @@ tools/venv/Scripts/python.exe -B tools/scratch-view/hostdata.py
 ## 6. A car
 
 1. Start `Car Launcher.cmd`.
-2. The window "Set up" opens. Choose the LMB folder and let it read your game. The game folder is only read.
+2. The window "Set up" opens. Choose the program you play with and let it read your game. The game folder is only read.
 3. "Add a car file": choose the GTA 5 car. Use only models you are allowed to use. [Where to get car files](docs/GUIDE-FIRST-CAR.md#where-to-get-car-files)
 4. Choose the GTA VI car it should be a variant of. Check the parts in 3D.
 5. Build and put it into the game, with the game closed.
 6. In the game: drive that GTA VI car into a car mod shop and open "Variants".
 
-A build of one car takes minutes and a few hundred MB on the disk. To take cars out again: "Take out of the game" in the launcher, or all at once with `tools/venv/Scripts/python.exe -B tools/scripts/tolmb.py remove`. LMB's own files are not changed: our runtime goes into `bin/car-bodies`, and one line in `lmb.toml` points to it. Take the cars out before you update LMB.
+A build of one car takes minutes and a few hundred MB on the disk. To take cars out again: "Take out of the game" in the launcher, or all at once with `tools/venv/Scripts/python.exe -B tools/scripts/tolmb.py remove`. On LMB its own files are not changed: our runtime goes into `bin/car-bodies`, and one line in `lmb.toml` points to it. Take the cars out before you update your runner.
 
 ## 7. Tequila (optional)
 
-The cars also run in Tequila 1.1.0 (tag `v1.1.0`, commit `156812b6f3e6`) with its native engine. The engine has to be built with our car start in it. This was done and played on the author's PC on 31 December 2026; the public scripts below are a cleaned copy of what was used there and were not run in this form.
+The launcher can put cars into Tequila by itself ("Where I play"). With Tequila's own engine it uses `car_host.dll` for the start-up. That way has not been played yet. What was played is the way below: Tequila 1.1.0 (tag `v1.1.0`, commit `156812b6f3e6`) with its native engine, built with our car start in it. This was done and played on the author's PC on 31 December 2026; the public scripts below are a cleaned copy of what was used there and were not run in this form.
 
 ```bash
 git clone -c core.autocrlf=false --depth 1 --branch v1.1.0 https://github.com/recompdev/tequila src/tequila-1.1.0
@@ -130,9 +137,16 @@ bash tools/tequila/build.sh
 
 **After every update of Tequila** its own engine is back. A save with one of these cars registered then stays on a black screen, because the engine does not know the cars. For the same version: `intotequila.py update <name>`. For a newer version the patch has to be fitted to it first, so don't update before that.
 
+## 8. CNF (optional)
+
+1. Build `car_host.dll` (step 4) and install VISE in CNF. Start CNF once and choose the game there.
+2. In the launcher choose the CNF folder under "Where I play", then build a car as usual.
+
+The launcher puts `car_host.dll` into the folder `bin` of CNF under the name `DWrite.dll`. A file with this name that is not ours is never replaced. "Take out of the game" removes ours again when no car is left. This was played on the author's PC with CNF 2.0 only.
+
 ## Where paths are kept
 
-`tools/scripts/places.py` is the one place that knows the LMB and game folders. It reads `setup.json`; the variable `RCB_LMB` wins over it (for a test copy), and `RCB_TEQUILA` for Tequila. `tools/env.sh` keeps everything Vehicle Forge writes inside the project.
+`tools/scripts/places.py` is the one place that knows the folders of the runner and of the game. It reads `setup.json`; the variable `RCB_LMB` wins over it (for a test copy), and `RCB_TEQUILA` for Tequila. `tools/env.sh` keeps everything Vehicle Forge writes inside the project.
 
 ## Tables from the game
 
@@ -141,6 +155,7 @@ These files come from the game's data and are not shared. (`plugin/standins.h`, 
 | File | In this copy | Without the full one | How to get the full one |
 |---|---|---|---|
 | `launcher/gamecars.json` | missing | The launcher does not start | `tools/scratch-view/hostdata.py` (step 5) |
+| `launcher/gamesizes.json` | missing | The page Size shows your car alone, without the GTA VI car beside it | `tools/scratch-view/hostsizes.py`, after step 5. It reads your own game for about 10 minutes. |
 | `launcher/gamepaints.txt` | stand-in, 17 colors | Rims, logos and trims get the nearest of 17 paints; the colors in the window are close, not exact | Test plugin, command `tones` (writes `tools/logs/tones.txt`: item, slot, red, green, blue). Bringing it into the form `number rrggbb` is not scripted. |
 | `tools/logs/paint-items.txt` | stand-in, 27 colors | A new car gets the nearest of the 16 body paints the plugin names | Same command. Form: `item <number> slot <slot> rgb <r>,<g>,<b>` |
 | `launcher/finishes.json`, `plugin/paint_finishes.h` | stand-ins | Only "Standard" (and matte black) as a finish; no "Solid" or "Metallic" | Test plugin, command `paintdata`, then `launcher/materialsdata.py make`. Needs the full `gamepaints.txt`. |

@@ -11,8 +11,9 @@ How the parts of **THRAGG's Car Import Garage** fit together. For people who wan
 | Builder (`src/vehicle-forge`, `src/vehicle-forge-rims`) | Python, Rust | Vehicle Forge by zexrox with our patches. Reads GTA 5 files, writes GTA VI files. |
 | Plugin (`plugin/`) | C++20 | Everything that happens in the running game |
 | Runtime (LMB or Tequila with our patch) | Rust, C++ | Gives the game the changed start files and more places for models |
+| Start-up part (`src/cnf-host`) | C++ | The same from outside, for a runner that is not changed: CNF, Tequila with its own engine |
 
-`src/` is made by you, see [SETUP.md](../SETUP.md). Other people's projects: [THIRD-PARTY.md](../THIRD-PARTY.md).
+All of `src/` except `src/cnf-host` is made by you, see [SETUP.md](../SETUP.md). Other people's projects: [THIRD-PARTY.md](../THIRD-PARTY.md).
 
 ## Data flow
 
@@ -31,12 +32,12 @@ game files of this car
    v                                          v
 car set + changed start file              plugin/modded_bodies.txt
    |                                          |
-   +------------------ tolmb.py install ------+
+   +--------- launcher/runners.py install ----+
                          v
-                        LMB  ----- intotequila.py ----->  Tequila
+        LMB (through tolmb.py), Tequila, CNF or an added runner
 ```
 
-All bodies are built on one car of the game, the '77 Phoenix. They use its skeleton, so they have two seats. This is the reason for several limits.
+All bodies are built on one car of the game, the '77 Phoenix. They use its skeleton, which has two seats. This is the reason for several limits. A car with rear doors gets real ones, and two rear seats, from `compiler/rear_doors.py`. `compiler/real_size.py` moves the axles to where the real car has them.
 
 There are two copies of the builder. `vehicle-forge` makes cars with the game's rims, `vehicle-forge-rims` cars with the model's own rims. A change usually belongs in both.
 
@@ -54,11 +55,21 @@ There are two copies of the builder. `vehicle-forge` makes cars with the game's 
 | `buildhooks.py` | The list `HOOKS`: where a page joins the build |
 | `share.py`, `removecar.py` | `.gta6car` files, removing a car |
 | `setupwin.py`, `firstrun.py` | First setup |
+| `runners.py`, `runnercheck.py`, `otherrunner.py`, `runnerbox.py` | Put cars into a runner, check its version, runners the launcher does not know, the card "Where I play" |
+| `runner-tested.json`, `runner-sites.json` | Checksums of versions that were played, places in the game that our parts use |
+| `partnames.py`, `unmerge.py`, `insidefix.py` | Help the search: other part names, all parts in one mesh, the inside |
+| `guide.py`, `guidepage.py`, `report.py`, `reportwin.py` | Guide, reports |
+| `previewbar.py`, `lampview.py`, `crashpreview.py`, `hideparts.py`, `viewextra.py` | What the 3D view can show beside the car |
+| `theme/` | The look |
 | `play....py` | The test drive |
 
 **A new page:** write a class that inherits `ToolPage`, with `ID`, `TITLE`, `HINT` and `ORDER`. Methods it can have: `show_car`, `enter`, `leave`, `clicked`, `stage`, `notes`. Add its module to `MODULES`. If it changes the built car, add a hook. The hooks run at three points: `body` (the 3D body before the compile), `package` (the finished files) and `lines` (the plugin's list).
 
-## Install into LMB
+## Install into a runner
+
+`launcher/runners.py install | remove | status [folder]` puts the cars into the chosen runner. For LMB 0.9.1 it calls `tolmb.py`. The others get `car-bodies/startup.env` (where the cars are), the plugin with its list, the cars, and `car_host.dll`: in Tequila as `native/mods/car_host.dll`, in CNF as `bin/DWrite.dll`. A Tequila with our own engine needs no `car_host.dll`.
+
+### LMB
 
 `tools/scripts/tolmb.py install | remove | status`:
 
@@ -70,7 +81,7 @@ There are two copies of the builder. `vehicle-forge` makes cars with the game's 
 
 The runtime also raises the number of places for models from 350 to 500. The game uses 327 itself. The launcher stops at 100.
 
-Tequila needs the same things inside its own engine. That is what `patches/tequila-1.1.0.patch` and `tools/tequila/` are for.
+In Tequila the same things can be built into the engine. That is what `patches/tequila-1.1.0.patch` and `tools/tequila/` are for.
 
 ## The plugin
 
@@ -86,6 +97,9 @@ It is an `.asi` for VISE. Once per frame it gets a tick.
 | `rearglass.hpp`, `tint_slots.hpp` | Glass and tint |
 | `pieces.hpp`, `looks.inc`, `finishes.inc`, `live.inc` | Liveries, logos, inside colors, finishes, live view |
 | `rims.inc`, `tirefix.hpp`, `wheelturn.hpp` | Rims, tires, wheels |
+| `setup.hpp`, `setup.inc`, `stance.hpp` | Height, tilt, track width, power, speed, grip, strength: table, pages, wheels |
+| `zonecolors.inc` | Named part colors |
+| `carry.hpp` | What goes along when a car changes its body |
 | `engine_sound.hpp` | Sound |
 | `preview.inc`, `shopcam.inc` | Preview of a variant, camera in the shop |
 | `crashfix.hpp` | Guards against broken data |
@@ -131,8 +145,13 @@ The launcher writes it; the plugin reads it at the start. One entry per line, fi
 | `rim\|<model>\|<part number>\|<materials>\|<size>[:<rear>][\|<way>]` | The model's own rims |
 | `glow\|<model>\|<percent>` | Headlight brightness, 25 to 300 |
 | `tough\|<model>\|<doors>\|<tires>\|<wheels>\|<lamps>[\|<body>\|<engine>]` | What can't break. Doors as a mask: 1, 2, 4, 8 doors, 16 hood, 32 trunk. |
+| `doors\|<model>\|4` | Built with real rear doors and rear seats |
+| `stance\|<model>\|<front height>\|<rear height>\|<front tilt>\|<rear tilt>\|<front track>\|<rear track>` | How the car stands at the start: mm, tenths of a degree, mm for each side |
+| `setup\|<model>\|<word>=<value>,...` | Start values of the setup pages |
+| `zonename\|<model>\|<zone bit 32 to 43>\|<name>` | A named part color |
+| `zonemat\|<model>\|<zone bit>\|<surface>\|<materials>\|<1 = starts with it>` | One surface of it |
 
-A car has at most 32 color zones. The list takes at most 512 bodies.
+A car has at most 44 color zones, 12 of them for named part colors (the launcher uses up to 8). The list takes at most 512 bodies.
 
 An example with made-up numbers:
 
@@ -145,7 +164,7 @@ enginesound|on
 
 ### What the plugin saves
 
-These files stand beside the plugin: `modded_bodies_colors.txt`, `_looks.txt`, `_pieces.txt`, `_finishes.txt` (choices for each model), `_owned.txt` (bodies of registered cars), `_kits.txt` (Wheel Kits). The save game is not touched by the plugin; it keeps the game's own car.
+These files stand beside the plugin: `modded_bodies_colors.txt`, `_looks.txt`, `_pieces.txt`, `_finishes.txt` (choices for each model), `_owned.txt` (bodies of registered cars), `_kits.txt` (Wheel Kits), `_setup.txt` (height, wheels, power, strength). The save game is not touched by the plugin; it keeps the game's own car.
 
 ## Testing
 

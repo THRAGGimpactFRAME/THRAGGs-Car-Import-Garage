@@ -24,7 +24,7 @@ The mod shops refuse cars that carry a standard tracker. If that happens, regist
 Good to know:
 
 - The car changes only when it stands still.
-- Our bodies have two seats. Whoever sits in the back gets out first.
+- Bodies without rear doors have two seats. Whoever sits in the back then gets out first.
 - A new body comes in the color of its model. After that you can paint it as you like.
 - To go back, buy the row "Original ...".
 
@@ -40,6 +40,10 @@ After you have driven out with the new body, drive in again. The shop now shows 
 - A curated livery sets several color pages at once. You can change these colors afterwards.
 - "Rim Color" colors the model's own rims. It does nothing while a rim of the game is on.
 - "Laser Eye" shows only while the high beam is on.
+
+### Height, wheels and power
+
+The pages "Ride Height", "Wheel Tilt", "Track Width", "Engine Power", "Top Speed", "Tire Grip" and those for damage count for **your registered car alone**. On a car that is not registered they count for its kind. All choices are in [FEATURES-GAME.md](FEATURES-GAME.md#setup).
 
 ## 4. Prices, "Applied" and "Not owned"
 
@@ -80,4 +84,4 @@ If the shop lets the car in, you can also buy the body first and register it aft
 
 ## Rear doors and roof
 
-On foot next to a rear door: hold "enter vehicle". At the wheel: hold the button for the vehicle roof. F6 does both as a spare key.
+Rear doors open as on the game's own four-door cars. Only on a car built with an earlier version you hold "enter vehicle" next to the door. At the wheel: hold the button for the vehicle roof. F6 is the spare key.

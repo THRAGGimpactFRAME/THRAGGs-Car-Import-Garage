@@ -155,6 +155,22 @@ extern "C" __declspec(dllexport) void probe(natives::Invoker& inv, NativeHandle 
     if (what == "headswitch") {   // headswitch [position 0-3] [kind 0-2] [ms]: _SET_HEADLIGHT_STATE_OF_VEHICLE (inputs read from the exe: 145e8b870); alone: _GET_HEADLIGHT_STATE
         int a = -1, b = 0, c = 0; if (!car.valid()) return out("no car"); if (in >> a) { in >> b >> c; if (a < 0 || a > 3 || b < 0 || b > 2) return out("0-3 0-2"); inv.call<void>(0x4F5D183C846CFE99ULL, car, int32_t{a}, int32_t{b}, int32_t{c}); }
         return out("headswitch " + std::to_string(inv.call<uint32_t>(0x869C1F4818C690F1ULL, car))); }
+    if (what == "doors") {   // doors <model>: what the game notes for every door of these cars: number, part, flags, how far open (reading only)
+        uint64_t m = 0; in >> std::hex >> m; const auto b = scarlett::game_image_base(); static rcb::PoolCar pc[2048]; const int n = rcb::pool_cars(b, pc, 2048);
+        for (int i = 0; i < n; ++i) { if (pc[i].model != m) continue; const auto id = rcb::at<uint32_t>(pc[i].at + 0x9C); const auto comp = reinterpret_cast<uintptr_t (*)(uint32_t)>(b + 0x4F1BF10)(id); if (!comp) { out("no doors"); continue; }
+            const int k = rcb::at<int>(comp + 0x24); const auto a = rcb::at<uintptr_t>(comp + 0x30); char t[240];
+            for (int q = 0; q < k && q < 12; ++q) { const auto o = a + 0xC0ull * q; const auto l = rcb::at<uintptr_t>(o + 8);
+                std::snprintf(t, sizeof t, "door %d kind %d flags %x | part %d state %x open %.2f type %llx |", rcb::at<int>(o + 0x60), rcb::at<int>(o + 0x18), rcb::at<uint32_t>(o + 0x58), l ? rcb::at<int>(l + 0x30) : -1, l ? rcb::at<uint32_t>(l + 0x18) : 0u, l ? rcb::at<float>(l + 8) : 0.f, l ? static_cast<unsigned long long>(rcb::at<uintptr_t>(l) - b) : 0ull);
+                std::string s = t; if (l) for (int w = 2; w < 24; ++w) { std::snprintf(t, sizeof t, " %x", rcb::at<uint32_t>(l + 4ull * w)); s += t; } out(s); } }
+        return; }
+    if (what == "wheels4") {   // wheels4 <model>: what the stance code reads for every wheel (reading only)
+        uint64_t m = 0; in >> std::hex >> m; const auto b = scarlett::game_image_base(); static rcb::PoolCar pc[2048]; const int n = rcb::pool_cars(b, pc, 2048); char t[420];
+        for (int i = 0; i < n; ++i) { if (pc[i].model != m) continue; const auto id = rcb::at<uint32_t>(pc[i].at + 0x9C); const auto part = reinterpret_cast<uintptr_t (*)(uint32_t)>(b + 0x515D910)(id); if (!part) { out("no wheels"); continue; }
+            std::snprintf(t, sizeof t, "part flags %x count %u table %llx car %llx ids %02x %02x %02x %02x", rcb::at<uint32_t>(part + 0x10), rcb::at<uint32_t>(part + 0x94), static_cast<unsigned long long>(rcb::at<uintptr_t>(part + 0x98)), static_cast<unsigned long long>(pc[i].at), rcb::at<uint8_t>(part + 0xC8), rcb::at<uint8_t>(part + 0xC9), rcb::at<uint8_t>(part + 0xCA), rcb::at<uint8_t>(part + 0xCB)); out(t);
+            for (uint32_t q = 30; q < 34; ++q) { const auto w = reinterpret_cast<uintptr_t (*)(uintptr_t, uint32_t)>(b + 0x552ACC0)(part, q); if (!w) { out("wheel " + std::to_string(q) + " none"); continue; } const auto r = rcb::at<uintptr_t>(w + 0x1180);
+                std::snprintf(t, sizeof t, "wheel %u at %llx car %llx run %llx | C08 %llx C10 %u C14 %u 1010 %u | 1199 %x h %.4f more %.4f base %.4f", q, static_cast<unsigned long long>(w), static_cast<unsigned long long>(rcb::at<uintptr_t>(w + 0x1160)), static_cast<unsigned long long>(r), static_cast<unsigned long long>(rcb::at<uintptr_t>(w + 0xC08)), rcb::at<uint32_t>(w + 0xC10), rcb::at<uint32_t>(w + 0xC14), rcb::at<uint32_t>(w + 0x1010), rcb::at<uint8_t>(w + 0x1199), r ? rcb::at<float>(r + 0x48) : 9.f, r ? rcb::at<float>(r + 0x4C) : 9.f, r && rcb::at<uintptr_t>(r + 8) ? rcb::at<float>(rcb::at<uintptr_t>(r + 8) + 0x9C) : 9.f); std::string s = t;
+                for (int k = 0; k < 7; ++k) { std::snprintf(t, sizeof t, " | %d: %.3f %.3f %.3f", k, rcb::at<float>(w + 0xC60 + k * 0x90ull), rcb::at<float>(w + 0xC64 + k * 0x90ull), rcb::at<float>(w + 0xC68 + k * 0x90ull)); s += t; } out(s); } }
+        return; }
     if (what == "lampbits") {   // lampbits: the light part of the car I sit in: groups on, switch, every word of it, and the groups of its lamps (reading only)
         rcb::LampPools p{}; if (!car.valid() || !rcb::lamp_pools(p, scarlett::game_image_base())) return out("no car or no list"); const auto e = rcb::entity_of(car); if (!e) return out("car not found");
         const auto ecs = rcb::at<uint32_t>(e + 0x9C); const auto slot = rcb::at<uint16_t>(p.index + 2ull * (51ull * (ecs & 0x1FFFF) + 0x1C)); if (slot == 0xFFFF) return out("no light part");
@@ -270,6 +286,13 @@ extern "C" __declspec(dllexport) void probe(natives::Invoker& inv, NativeHandle 
     if (what == "floor") {   // the terrace floor: does the car stand on its wheels?
         inv.call<void>(h::SET_ENTITY_COORDS_NO_OFFSET, car, vise::Vec3{-2.6f, -930.6f, 189.4f}, false, false, false, 0.f);
         inv.call<void>(h::SET_ENTITY_HEADING, car, 1.68f); inv.call<void>(h::FREEZE_ENTITY_POSITION, car, false); return out("let go above the floor");
+    }
+    if (what == "autosave") {   // autosave 0|1: the game's own setting, in memory only (test copy: its "Couldn't autosave" page blocks long tests)
+        int v = 0; in >> v; auto* g = reinterpret_cast<uint8_t*>(rcb::shop::base()); static constexpr uint8_t want[]{0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05};
+        if (std::memcmp(g + 0x447F5E0, want, sizeof want)) return out("another game version");
+        void* m = *reinterpret_cast<void**>(g + 0xAAD3CE0); if (!m) return out("no settings yet"); void* o = *reinterpret_cast<void**>(static_cast<uint8_t*>(m) + 8); if (!o) return out("no settings yet");
+        auto* s = (*reinterpret_cast<uint8_t* (***)(void*)>(o))[0x48 / 8](o); if (!s) return out("no settings yet"); const int was = s[0x410]; if (was > 1) return out("not a switch: " + std::to_string(was)); s[0x410] = uint8_t(v != 0);
+        return out("autosave was " + std::to_string(was) + ", is " + std::to_string(s[0x410]) + ", the game says " + std::to_string(inv.call<bool>(0x3CFB9100DA269303ULL)));
     }
     if (what == "where" || what == "go" || what == "free") { const bool sits = inv.call<bool>(0x124601077D955A79ULL, me);   // where: my place; go x y z: frozen move of me on foot, 200 m at most; free: let go
         const auto pos = inv.call<vise::Vec3>(h::GET_ENTITY_COORDS, me, true); std::ostringstream o; float x = 0, y = 0, z = 0;

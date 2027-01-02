@@ -19,5 +19,5 @@ class ToolPage(QWidget):
     def notes(self): return []                       # for the page "Tests", after show_car(): sentences, or (True, sentence) for one that stops a build
 
 # file:class, in any order; a file that is missing or fails to load is left out with a line in tools/logs/launcher-error.log
-MODULES = ["rigpages:ModelParts", "rigpages:Structure", "rigpages:Pivots", "rigpages:Skeleton", "collisionpage:Collisions", "destructionpage:Destruction", "handlingpage:Handling",
-           "audiopage:Audio", "lightspage:Lights", "cockpitpage:Cockpit", "materialspage:Materials", "liverymaker:Curated", "playpage:Drive"]
+MODULES = ["sizepage:Size", "rigpages:ModelParts", "rigpages:Structure", "rigpages:Pivots", "rigpages:Skeleton", "collisionpage:Collisions", "destructionpage:Destruction", "handlingpage:Handling",
+           "audiopage:Audio", "lightspage:Lights", "cockpitpage:Cockpit", "materialspage:Materials", "partcolorpage:PartColors", "liverymaker:Curated", "playpage:Drive", "stancepage:Stance"]

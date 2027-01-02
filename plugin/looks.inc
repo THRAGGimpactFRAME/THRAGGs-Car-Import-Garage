@@ -13,11 +13,11 @@ constexpr Named kSeatColors[] = {{"Original Color", kAsBuilt}, {"Black", 0x0C0C0
 constexpr int kDarks[] = {0, 20, 35, 50, 65, 75, 85, 90, 95, 98};
 enum LookId { kHead, kOne, kTail, kGlassF, kGlassR, kSeats, kDash, kTrim, kLaser, kLaserColor, kLaserClear, kFrontTint, kRimPick, kLooksN };   // in the order of the pages from kPgHead on; kRimPick: 0 the model's own rims, 1 the game's (rims.inc)
 constexpr int kNoPiece = -1;
-struct Choice { uint64_t model = 0; int look[kLooksN]{}; int piece[2]{}; uint32_t hidden = 0; };   // numbers of rows; piece: 0 livery, 1 logo; kNoPiece or a number past the last one = none; hidden: color areas with "no color" (kept in finishes.inc, not in this file)
+struct Choice { uint64_t model = 0; int look[kLooksN]{}; int piece[2]{}; uint64_t hidden = 0, surf = 0; };   // numbers of rows; piece: 0 livery, 1 logo; kNoPiece or a number past the last one = none; hidden: color areas with "no color" (kept in finishes.inc, not in this file)
 std::vector<Choice> choices;
 struct Piece { uint64_t model; int kind; std::string name; std::vector<uint32_t> numbers; }; std::vector<Piece> pieces;
 constexpr uint64_t base_of(uint64_t m) { return hawk_of(m) >= 0 ? kTrackhawk : m; }     // the Trackhawk's versions share one choice
-Choice choice_of(uint64_t m) { Choice c; c.model = base_of(m); for (const auto& x : choices) if (x.model == c.model) c = x; c.hidden = hidden_of(c.model); return c; }
+Choice choice_of(uint64_t m) { Choice c; c.model = base_of(m); for (const auto& x : choices) if (x.model == c.model) c = x; c.hidden = hidden_of(c.model); c.surf = surfaces_of(c.model); return c; }
 std::map<std::pair<uint64_t, uint32_t>, bool> area_off;      // {model, material}: hidden because its color area has no color
 std::map<uint64_t, float> front_glow;                       // glow|<model>|<percent>: brightness of the front lamps and their beam (launcher, page Lights)
 bool glow_row(const std::vector<std::string>& c) {
@@ -48,7 +48,7 @@ rcb::Rgb rgb_of(uint32_t c) { return c == kAsBuilt ? rcb::Rgb{} : rcb::Rgb{float
 template <size_t N> const auto& row_in(const Named (&t)[N], int i) { return t[i >= 0 && i < int(N) ? i : 0]; }
 std::map<uint64_t, Choice> shown_looks;          // what the cars show now, also a row that is only looked at (live.inc reads it for seats and glass)
 void show_choice(const Choice& c) {   // makes it visible; does nothing when it is what is shown already
-    auto& shown = shown_looks; if (const auto i = shown.find(c.model); i != shown.end() && !std::memcmp(i->second.look, c.look, sizeof c.look) && !std::memcmp(i->second.piece, c.piece, sizeof c.piece) && i->second.hidden == c.hidden) return;
+    auto& shown = shown_looks; if (const auto i = shown.find(c.model); i != shown.end() && !std::memcmp(i->second.look, c.look, sizeof c.look) && !std::memcmp(i->second.piece, c.piece, sizeof c.piece) && i->second.hidden == c.hidden && i->second.surf == c.surf) return;
     shown[c.model] = c; const auto dark = [](int i) { return float(kDarks[i >= 0 && i < int(std::size(kDarks)) ? i : 0]) / 100.f; };
     rcb::Look l; l.front = rgb_of(row_in(kLampColors, c.look[kHead]).rgb); l.left_off = c.look[kOne] == 1; l.right_off = c.look[kOne] == 2; l.tail = float((std::min)((std::max)(c.look[kTail], 0), 9)) / 10.f; l.head = float((std::min)((std::max)(c.look[kFrontTint], 0), 9)) / 10.f;
     l.glass_front = dark(c.look[kGlassF]); l.glass_rear = dark(c.look[kGlassR]); l.seats = rgb_of(row_in(kSeatColors, c.look[kSeats]).rgb); l.dash = rgb_of(row_in(kSeatColors, c.look[kDash]).rgb); l.trim = rgb_of(row_in(kSeatColors, c.look[kTrim]).rgb);
@@ -59,6 +59,8 @@ void show_choice(const Choice& c) {   // makes it visible; does nothing when it 
     // a color area with "no color": its materials go, also those of a design that is on; they come back with a color (a design that is off stays off)
     for (const auto& a : area_lines) if (base_of(a.model) == c.model) { const bool hide = c.hidden >> a.bit & 1;
         for (const auto k : a.numbers) { const std::pair<uint64_t, uint32_t> key{a.model, k}; if (hide) { on[key] = false; area_off[key] = true; } else if (const auto was = area_off.find(key); was != area_off.end() && was->second) { on.try_emplace(key, true); was->second = false; } } }
+    // a named zone shows the materials of its one surface, none of them while the zone is hidden; a weave lists the zone's paint too (it lies over it), so one "yes" is enough
+    for (const auto& s : surfaces) if (base_of(s.model) == c.model) { const bool yes = !(c.hidden >> s.bit & 1) && surface_in(c.surf, s.bit) == s.surface; for (const auto k : s.numbers) on[{s.model, k}] |= yes; }
     static std::map<std::pair<uint64_t, int>, std::vector<rcb::pieces::Want>> batch; batch.clear();   // {model, way}: each model's files are walked once
     for (const auto& r : rim_lines) if (base_of(r.model) == c.model) for (const auto k : r.numbers) batch[{r.model, r.way}].push_back({k, !c.look[kRimPick] && rcb::tirefix::state == rcb::tirefix::kIn});
     for (const auto& [at, yes] : on) batch[{at.first, rcb::pieces::kStandIn}].push_back({at.second, yes});   // not the masks: hidden paint takes the paint of the whole body with it at middle distance
@@ -68,6 +70,7 @@ void show_all() {   // once after the start
     for (const auto& c : choices) show_choice(c);
     for (const auto& p : pieces) show_choice(choice_of(p.model));
     for (const auto& r : rim_lines) show_choice(choice_of(r.model));
+    for (const auto& s : surfaces) show_choice(choice_of(s.model));
     for (const auto& a : area_lines) if (hidden_of(a.model)) show_choice(choice_of(a.model));
     for (const auto& g : front_glow) show_choice(choice_of(g.first));
 }

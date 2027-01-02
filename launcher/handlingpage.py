@@ -83,18 +83,18 @@ class Card(QWidget):
             f = QFont(self.font()); f.setPixelSize(max(10, round(px*k))); f.setBold(bold); q.setFont(f); return QFontMetrics(f)
         def text(x, y, wd, s, color=TEXT, how=Qt.AlignLeft, px=13, bold=False):
             m = font(px, bold); q.setPen(QColor(color)); q.drawText(QRectF(x, y, wd, m.height()), how | Qt.AlignVCenter, m.elidedText(s, Qt.ElideRight, int(wd))); return m.height()
-        q.setPen(QColor(LINE)); q.setBrush(QColor(PANEL)); q.drawRoundedRect(QRectF(x0, y0, w, h), 14, 14)
+        q.setPen(QColor(LINE)); q.setBrush(QColor(PANEL)); q.drawRoundedRect(QRectF(x0, y0, w, h), 3, 3)
         if self.message or not self.r:
             font(14); q.setPen(QColor(DIM)); q.drawText(QRectF(x0+20, y0+20, w-40, h-40), Qt.AlignCenter | Qt.TextWordWrap, self.message or "Choose a car."); return
-        pad = 22*k; x = x0+pad; inw = w-2*pad; q.setPen(Qt.NoPen); q.setBrush(QColor(ACCENT)); q.drawRoundedRect(QRectF(x0, y0+pad, 5, 40*k), 2, 2)
+        pad = 22*k; x = x0+pad; inw = w-2*pad; q.setPen(Qt.NoPen); q.setBrush(QColor("#9da09c")); q.drawRoundedRect(QRectF(x0, y0+pad, 5, 40*k), 2, 2)
         y = y0+pad-3*k; y += text(x, y, inw, self.title, TEXT, px=24, bold=True); y += text(x, y, inw, self.sub, DIM, px=12)
         foot = 118*k; step = max(30*k, (y0+h-foot-y-8*k)/len(self.ROWS)); y += 8*k
         for key, name in self.ROWS:
-            value = self.r[key]; th = text(x, y, inw-70*k, name, TEXT, px=14, bold=True); text(x+inw-70*k, y, 70*k, f"{value:.1f}", ACCENT, Qt.AlignRight, 16, True)
+            value = self.r[key]; th = text(x, y, inw-70*k, name, TEXT, px=14, bold=True); text(x+inw-70*k, y, 70*k, f"{value:.1f}", TEXT, Qt.AlignRight, 16, True)
             by = y+th+5*k; bh = 9*k; gap = 3; seg = (inw-9*gap)/10
             for n in range(10):
-                sx = x+n*(seg+gap); q.setPen(Qt.NoPen); q.setBrush(QColor("#31333f")); q.drawRoundedRect(QRectF(sx, by, seg, bh), 2, 2); part = max(0., min(1., value-n))
-                if part > 0: q.setBrush(QColor(ACCENT)); q.drawRoundedRect(QRectF(sx, by, seg*part, bh), 2, 2)
+                sx = x+n*(seg+gap); q.setPen(Qt.NoPen); q.setBrush(QColor("#3c3e3d")); q.drawRoundedRect(QRectF(sx, by, seg, bh), 2, 2); part = max(0., min(1., value-n))
+                if part > 0: q.setBrush(QColor("#9da09c")); q.drawRoundedRect(QRectF(sx, by, seg*part, bh), 2, 2)
             if self.other:
                 o = self.other[key]; n = min(9, int(o)); mx = x+n*(seg+gap)+seg*(o-n); q.setBrush(QColor("#ffffff")); q.drawPolygon(QPolygonF([QPointF(mx-5, by-6*k), QPointF(mx+5, by-6*k), QPointF(mx, by)])); q.drawRect(QRectF(mx-1, by, 2, bh+3*k))
             y += step

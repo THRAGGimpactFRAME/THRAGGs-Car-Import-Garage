@@ -6,12 +6,13 @@ import hashlib
 import io
 import json
 import re
+import sys
 import uuid
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QProcess, QSize, Qt, QTimer
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QListWidget, QMenu, QPushButton, QVBoxLayout, QWidget
 
@@ -19,6 +20,7 @@ import colors
 import curated
 import materialsdata
 from materialspage import finish_words
+import originalpaint
 import steps
 from toolpages import ToolPage
 from ui import Slide, button, grid, label, row
@@ -49,6 +51,20 @@ class Curated(ToolPage):
         self.timer.timeout.connect(self.apply)
         self.key = ""
         v = QVBoxLayout(self); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(7)
+
+        # ---- the painting the car file brings (also for the Trackhawks, which take no curated liveries) ----
+        self.see = False                        # the preview shows that painting, not a design
+        self.was_on = ("", False)               # (car, painting on it) when the box was filled last
+        self.looking, self.nothing, self.hidden = {}, set(), {}      # cars being looked at, cars where that failed, parts taken out of the preview
+        self.orig = QWidget(); self.orig.setObjectName("inner"); v.addWidget(self.orig); self.orig.hide()
+        o = QVBoxLayout(self.orig); o.setContentsMargins(0, 0, 0, 0); o.setSpacing(6)
+        o.addWidget(label("Original paint", "h2"))
+        self.orig_say = label("", "dim"); o.addWidget(self.orig_say)
+        self.orig_which = QComboBox(); self.orig_which.activated.connect(lambda _: (self.show_original(True), self.fill_original())); o.addWidget(self.orig_which)
+        self.orig_offer = QCheckBox("Offer it in the mod shop"); self.orig_offer.toggled.connect(self.offer); o.addWidget(self.orig_offer)
+        self.orig_start = QCheckBox("A new car starts with it"); self.orig_start.toggled.connect(self.starts); o.addWidget(self.orig_start)
+        self.orig_see = QPushButton("Show it on the car"); self.orig_see.setObjectName("seg"); self.orig_see.setCheckable(True); self.orig_see.clicked.connect(self.show_original); o.addWidget(self.orig_see)
+
         self.why = label("", "dim"); v.addWidget(self.why)
         self.all = QWidget(); self.all.setObjectName("inner"); v.addWidget(self.all); v.addStretch()
         v = QVBoxLayout(self.all); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(7)
@@ -129,13 +145,20 @@ class Curated(ToolPage):
     def show_car(self):
         self.timer.stop()
         w = self.win
+        if self.car_of != getattr(w, "car", None):
+            self.hidden = {}                          # another car, another 3D file
+            self.see = bool(getattr(w, "car", None)) and bool(originalpaint.names_on(w.liveries)) and not curated.designs(w.liveries)
+        self.fill_original()
         ok = self.usable()
         self.all.setVisible(ok); self.why.setVisible(not ok)
         if not ok:
             self.design = None
+            self.car_of = getattr(w, "car", None)
             self.why.setText("Choose a car first." if not getattr(w, "car", None) else
                              "This car has its own liveries in the mod shop. To make curated ones for a Trackhawk, add its car file once more with \"Add a car file\"." if w.doc and w.doc.get("pictures") is False else
                              "This car cannot take curated liveries yet.")
+            if self.isVisible():
+                self.preview()
             return
         if self.car_of != w.car:
             self.car_of, self.design, self.at = w.car, None, 0
@@ -156,18 +179,172 @@ class Curated(ToolPage):
     def leave(self):
         if self.timer.isActive():
             self.apply()
+        self.unhide()
         if hasattr(self.win, "draw"):
             self.win.draw()                     # the preview of the window again
 
     def preview(self):
-        """this design alone on the car (and the logos), as in the game"""
-        if not self.usable() or not self.win.view.scene:
+        """this design alone on the car (and the logos), as in the game; or the car file's own painting"""
+        w = self.win
+        if not getattr(w, "car", None) or not w.doc or not w.view.scene:
+            return
+        own = self.painting() if self.see else []
+        if not own and not self.usable():
+            self.unhide()
+            if hasattr(w, "draw"):
+                w.draw()
             return
         d = self.design
         no_edge = d and not d["edge"]
-        now = [l for l in self.win.liveries if l.get("kind") == "logo" or d and l.get("cur") == d["id"] and not (no_edge and str(l.get("areas", "")).endswith("_2.png"))]
+        logos = [l for l in w.liveries if l.get("kind") == "logo"]
+        now = logos+own if own else logos+[l for l in w.liveries if d and l.get("cur") == d["id"] and not (no_edge and str(l.get("areas", "")).endswith("_2.png"))]
+        self.hide_parts(bool(own))
         self.win.view.set_liveries(now, self.win.car)
         self.win.view.set_active_livery(None)
+
+    # ---------- the painting of the car file ----------
+    def painting(self):
+        """the layers of the chosen painting (on the car or not yet)"""
+        w = self.win
+        names = originalpaint.names_on(w.liveries) or originalpaint.offered(w.car) or []
+        if not names:
+            return []
+        name = self.orig_which.currentText() if self.orig_which.currentText() in names else names[0]
+        return originalpaint.put(w.car, [l for l in w.liveries if originalpaint.is_original(l)], [name])
+
+    def hide_parts(self, painting):
+        """as in the game: the model's own sheets of the painting belong to it, and a one-color drawing of it goes while it is on"""
+        view, w = self.win.view, self.win
+        self.unhide()
+        signs = originalpaint.signs(w.car) if originalpaint.names_on(w.liveries) or painting else set()
+        if not signs:
+            return
+        for i, m in enumerate(view.scene.materials):
+            name = m.name.lower()
+            if name.startswith("vehicle_decal") and any(x in name.split() for x in signs) or painting and name.startswith(("carpaint livery", "carpaint zone edge_hawk")):
+                self.hidden[i] = view._mat_roles.get(i)
+                view.set_role(i, "hidden")
+
+    def unhide(self):
+        view = self.win.view
+        if view.scene:
+            for i, before in self.hidden.items():
+                if i < len(view.scene.materials) and view.role_of(None, i) == "hidden":
+                    view.set_role(i, before)
+        self.hidden = {}
+
+    def fill_original(self):
+        w = self.win
+        car = getattr(w, "car", None) if w.doc else None
+        on = originalpaint.names_on(w.liveries) if car else []
+        names = originalpaint.offered(car) if car else []
+        if names is None and not on and str(car) not in self.nothing and originalpaint.has_file(car):
+            self.orig.show(); self.orig_say.setText("Looking in the car file for a painting of its own. This takes about a minute.")
+            for x in (self.orig_offer, self.orig_start, self.orig_which, self.orig_see):
+                x.hide()
+            if self.isVisible():
+                self.look_for(car)
+            return
+        names = list(dict.fromkeys([*(names or []), *on]))
+        if self.was_on != (str(car), tuple(on)):       # offered or taken back (also by Undo): the preview follows
+            if self.was_on[0] == str(car):
+                self.see = bool(on)
+            self.was_on = str(car), tuple(on)
+        self.orig.setVisible(bool(names))                 # a car without a painting of its own: nothing is offered
+        if not names:
+            return
+        self.orig_say.setText("The car file brings its own painting. In the mod shop it stands on the page \"Curated Liveries\", next to \"None\"." if len(names) == 1 else
+                              f"The car file brings {len(names)} paintings of its own. Choose one to look at it; each can be offered on the mod shop page \"Curated Liveries\".")
+        quiet, self.quiet = self.quiet, True
+        now = self.orig_which.currentText()
+        now = now if now in names else (on or names)[0]
+        self.orig_which.clear(); self.orig_which.addItems(names); self.orig_which.setCurrentText(now)
+        self.orig_offer.setChecked(now in on); self.orig_start.setChecked(now == self.starting())
+        self.orig_start.setEnabled(now in on); self.orig_see.setChecked(self.see)
+        self.orig_offer.show(); self.orig_start.show(); self.orig_see.show(); self.orig_which.setVisible(len(names) > 1)
+        self.quiet = quiet
+
+    def starting(self):
+        """the painting a new car starts with, None when it starts with another livery or with none"""
+        w = self.win
+        first = next((l for l in w.liveries if l.get("kind", "livery") == "livery" and l.get("visible") is not False), None)
+        return first.get("design") if first and originalpaint.is_original(first) and not (w.doc.get("look") or {}).get("no_livery") else None
+
+    def look_for(self, car):
+        """the car file is read beside the window (a process of its own: it takes memory for a short while only)"""
+        key = str(car)
+        if key in self.looking:
+            return
+        p = self.looking[key] = QProcess(self)
+        p.setProcessChannelMode(QProcess.MergedChannels)
+        p.finished.connect(lambda code, *_: self.looked(key, car, code))
+        p.errorOccurred.connect(lambda e: self.looked(key, car, 1) if e == QProcess.FailedToStart else None)
+        quiet = Path(sys.executable).with_name("pythonw.exe")      # no black window beside the launcher
+        p.start(str(quiet) if quiet.is_file() else sys.executable, ["-B", str(Path(originalpaint.__file__)), key])
+
+    def looked(self, key, car, code):
+        p = self.looking.pop(key, None)
+        if p is None:
+            return
+        try:
+            if code or originalpaint.offered(car) is None:
+                self.nothing.add(key)
+                print("original paint:", bytes(p.readAll()).decode("utf-8", "replace")[-2000:])
+            p.deleteLater()
+        except RuntimeError:                      # the window is closing: the process object is gone already
+            return
+        if getattr(self.win, "car", None) == car:
+            self.fill_original()
+
+    def offer(self, on):
+        """the chosen painting into the mod shop, or out of it; the first one that is offered is also what a new car starts with"""
+        w = self.win
+        name = self.orig_which.currentText()
+        if self.quiet or not w.doc or not name:
+            return
+        before = originalpaint.names_on(w.liveries)
+        names = [n for n in before if n != name]+([name] if on else [])
+        start = not before or originalpaint.is_original(next((l for l in w.liveries if l.get("kind", "livery") == "livery"), {}))
+        self.place_paintings(names, start)
+        self.see = on
+        self.done("original-"+("on" if on else "off"))
+        self.fill_original()
+
+    def starts(self, on):
+        w = self.win
+        name = self.orig_which.currentText()
+        names = originalpaint.names_on(w.liveries)
+        if self.quiet or not w.doc or name not in names:
+            return
+        self.place_paintings([name]+[n for n in names if n != name] if on else names, on)
+        self.done("original-start"+str(int(on)))
+        self.fill_original()
+
+    def place_paintings(self, names, start):
+        """these paintings of the car file into liveries.json and what goes with them: the model's sheets of it, the start without any livery"""
+        w = self.win
+        w.liveries[:] = originalpaint.put(w.car, w.liveries, names, start)
+        if names:
+            w.doc["curated"] = {"sheets": sorted(originalpaint.signs(w.car))}      # the build takes the model's sheets of it off the body
+        else:
+            w.doc.pop("curated", None)
+        other = any(l.get("kind", "livery") == "livery" and not originalpaint.is_original(l) for l in w.liveries)
+        self.none_at_start(bool(names) and not start and not other)
+
+    def none_at_start(self, none):
+        """no other livery to start with: the new car starts without one (startlook.py tells the game)"""
+        doc = self.win.doc
+        if none:
+            doc.setdefault("look", {})["no_livery"] = 1
+        elif "look" in doc:
+            doc["look"].pop("no_livery", None)
+
+    def show_original(self, on):
+        if self.timer.isActive():
+            self.apply()
+        self.see = bool(on)
+        self.orig_see.setChecked(self.see)
+        self.preview()
 
     # ---------- filling the controls ----------
     def fill(self):
@@ -270,6 +447,8 @@ class Curated(ToolPage):
         self.timer.stop()
         if not self.design or not self.usable():
             return
+        self.see = False
+        self.orig_see.setChecked(False)
         try:
             new, self.design = curated.put(self.win.car, self.win.liveries, self.design)
         except (OSError, ValueError) as e:
@@ -416,6 +595,8 @@ class Curated(ToolPage):
         id_ = self.pick.itemData(i)
         self.design = next((d for d in curated.designs(self.win.liveries) if d["id"] == id_), self.design)
         self.at = 0
+        self.see = False
+        self.orig_see.setChecked(False)
         self.fill(); self.preview()
 
     def put_new(self, d, key):

@@ -9,7 +9,7 @@ import areas, buildhooks, edits, fit, zones
 import steps
 
 FILE, WORK = "handcar.json", "handbuild"
-CHOICES = ("name", "maker", "year", "edits", "exclude", "select", "body", "engine", "look", "fit", "rims", "own_rims", "seen", "color", *buildhooks.KEYS)   # the player's
+CHOICES = ("name", "maker", "year", "edits", "exclude", "select", "body", "engine", "look", "fit", "rims", "own_rims", "seen", "color", "size", *buildhooks.KEYS)   # the player's
 RECORD = ("package", "built_from", "built", "hook_words")                                                   # what the last build left
 COPIED = ("body.vehicle", "settings.json", "lids.json", "pieces.json", "rims-game.npz", "import.vehicle")
 TAG = re.compile(r" ~(?:(is|id|it)([0-9a-f]{6})?|(f[lrm]|r[lrm]|w[frt]|l[ft]|s\d\d|r[lrc][bBv]|[fr][lr]i|pl))$")
@@ -26,7 +26,7 @@ PANED = tuple(r for r, w in WINDOWS.items() if w[2])
 JOINT = {"sunroof": "slipstream_l", "roof": "slipstream_l", "door_left_rear": "sunvisor_l", "door_right_rear": "sunvisor_r"}        # moving_parts.EXTRA
 MAIN = {**edits.NAME, "door_left_rear": "door_dside_r", "door_right_rear": "door_pside_r", "bumper_front": "bumper_f", "bumper_rear": "bumper_r", "steering_wheel": "steeringwheel"}
 FIXED = ("seat_left", "seat_right")          # the seats of these cars were fitted by hand (seatfit, tried in the game): no other part can be named a seat
-BY_SHAPE = ("mirror_left", "mirror_right", "wipers", "fuel_flap", "gauges", "handle_left", "handle_right", "splitter", "canard_left", "canard_right", "skirt_left", "skirt_right", "diffuser", "spoiler", "fender_left", "fender_right", "flare_left", "flare_right", "hood_scoop", "roof_rails", "trim_outside")   # what no name in the finished body says
+BY_SHAPE = ("seat_left", "seat_right", "seats_rear", "screen", "mirror_left", "mirror_right", "wipers", "fuel_flap", "gauges", "handle_left", "handle_right", "splitter", "canard_left", "canard_right", "skirt_left", "skirt_right", "diffuser", "spoiler", "fender_left", "fender_right", "flare_left", "flare_right", "hood_scoop", "roof_rails", "trim_outside")   # what no name in the finished body says
 LAMP_LOOK = dict(headlight=[1., 1., 1.], daytime=[1., 1., 1.], reverse=[1., 1., 1.], indicator=[1., .3, .01], taillight=[1., .02, .02], brakelight=[1., .02, .02])
 AS_MADE = "vehicle_mesh as made"
 
@@ -75,6 +75,10 @@ _facts = {}
 def turn_of(g, config):
     """4x4 from the game's axes, laid like the file's (x, z, -y), into the file's axes of this body (as steps.find_lids has it)"""
     M, scene_instances, affine, compose, ref = steps.donor()
+    nodes, seen = [], set()
+    for i, n in enumerate(g["nodes"]):      # names that occur twice are told apart as the builder does it (compiler/glb_geometry.py): body.vehicle names its wheels that way
+        name = n.get("name") or ""; name = f"{name or 'node'}__vf_{i}" if not name.strip() or name in seen else name; seen.add(name); nodes.append({**n, "name": name})
+    g = {**g, "nodes": nodes}
     return np.linalg.inv(np.asarray(compose(scene_instances(g, config, ref, placement_only=True), affine({"rotation": config["orientation"]})), float))
 def to_view(t, p, move=True): return [round(float(v), 4) for v in (t@[p[0], p[2], -p[1], 1. if move else 0.])[:3]]
 def to_game(t, p, move=True): u = np.linalg.inv(t)@[p[0], p[1], p[2], 1. if move else 0.]; return [round(float(v), 4) for v in (u[0], -u[2], u[1])]
@@ -223,7 +227,7 @@ def as_made(car, doc, what=None):
             if k in m: doc[k] = copy.deepcopy(m[k])
             else: doc.pop(k, None)
     if what is None: back(*CHOICES)
-    elif what == "colors": doc["edits"] = [e for e in doc.get("edits") or [] if "part" in e]; back("materials", "color")
+    elif what == "colors": doc["edits"] = [e for e in doc.get("edits") or [] if "part" in e]; back("materials", "color", "partcolors")
     elif what == "parts": back("select", "body", "engine", "look", "exclude"); doc["edits"] = [e for e in doc.get("edits") or [] if "part" not in e]
     elif what == "wheels": back("fit", "rims", "own_rims")
     else:
@@ -683,9 +687,12 @@ def prepare(car, doc, say=print):
     say("Cutting out the body"); shutil.copyfile(body_of(car), work/"body.glb")
     for n in COPIED:
         if (car/n).is_file(): shutil.copyfile(car/n, work/n)
-    if any(k in mine for k in ("edits", "exclude", "select", "body", "engine")): notes += change_body(car, work, doc, F)
+    added = buildhooks.run("more_edits", doc, car, doc, say)          # part colors
+    if added: doc = dict(doc, edits=[*(doc.get("edits") or []), *added])
+    if added or any(k in mine for k in ("edits", "exclude", "select", "body", "engine")): notes += change_body(car, work, doc, F)
     layers = load(car/"liveries.json", [])
-    if layers and m["pictures"]:
+    if not m["pictures"]: import originalpaint; layers = [l for l in layers if originalpaint.is_original(l)]      # a Trackhawk takes no own pictures, but its file's painting
+    if layers:
         done = add_pictures(car, work, layers, say); notes += done.get("notes", []) if isinstance(done, dict) else []
     if any(k in mine for k in ("fit", "rims", "own_rims")): notes += change_wheels(car, work, doc, mine, m)
     if any(k in mine for k in ("name", "maker", "year")): rename(work, doc)
@@ -722,7 +729,7 @@ def lines_of(car, doc, work, keep):
     look_ = steps.run("matroles.py", doc["package"], work/"body.glb", log=f"mr-{car.name}.log").splitlines()
     new = steps.rim_lines(work, doc["model"], doc["package"]) + [l for l in look_ if l.startswith(("look|", "inside|", "pane|", "laser|"))]
     words = {"look", "inside", "pane", "piece", "laser", "rim"}
-    if (work/"lids.json").is_file(): new += steps.lid_lines(work, doc["model"]); words.add("lid")
+    if (work/"lids.json").is_file(): new += steps.lid_lines(work, doc["model"]); words |= {"lid", "doors"}
     import pieces; ps = load(work/"pieces.json", []); new += pieces.plugin_lines(h, pieces.numbers(Path(doc["package"]).parent, ps)) if ps else []
     if "color" in mine: words.add("color"); new += [f"color|{h}|{mine['color']['item']}"] if (mine.get("color") or {}).get("item") else []
     rows = [l for l in keep if not (l.split("|")[0] in words and l.split("|")[1:2] == [h])]+new
@@ -730,7 +737,7 @@ def lines_of(car, doc, work, keep):
     for i, l in enumerate(rows):
         if l.startswith(f"body|{base}|"):
             c = l.split("|")
-            if base == h: c[4] = f"{zones.bits(work/'body.glb'):x}"
+            c[4] = f"{(0 if base == h else int(c[4], 16)) | zones.bits(work/'body.glb'):x}"
             if "fit" in mine or "rims" in mine: c[3] = ",".join([doc.get("rims") or m["rims"] or "1793424d", *fit.items(doc["fit"])])
             if "name" in mine or "maker" in mine: title = " ".join(x for x in (doc["maker"], doc["name"]) if x); c[5] = steps.clean(title); c[6] = f"{steps.clean(title)} on the game's wheels."
             rows[i] = "|".join(c)

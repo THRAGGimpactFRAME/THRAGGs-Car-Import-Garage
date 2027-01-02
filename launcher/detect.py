@@ -13,19 +13,38 @@ def engine(car, hood=None):
     import engine as e
     return e.own_parts(Path(car)/"vehicle.glb", hood)
 
-def everything(car, doc):
-    """{"roles": {role: parts}, "hinges": {role: how it opens}, "notes": [plain sentences]}; one search that fails leaves the others alone"""
-    import steps
-    roles, hinges, notes = {}, {}, []; failed = False
+def why(e, what):
+    """a sentence for the user: why a search broke"""
+    if isinstance(e, MemoryError): return "There was not enough free memory. Close the game and big programs, then press \"Try again\"."
+    if "wheel positions" in str(e): return "The wheels in this car file are not where a car has them (the car seems turned, sideways or mirrored), so its doors, hood and trunk can't be found."
+    return f"The {what} could not be looked for in this car file."
+
+def everything(car, doc, early=None, later=False):
+    """{"roles": {role: parts}, "hinges": {role: how it opens}, "notes": [plain sentences]}; one search that fails leaves the others alone.
+    early(result so far): after the doors and after the lamps. later: the engine is not waited for; "engine" in the result is then a function that waits for it and puts it in"""
+    import steps, threading, json
+    roles, hinges, notes = {}, {}, []; out = dict(roles=roles, hinges=hinges, notes=notes, failed=False)
+    def tell():
+        if early: early(json.loads(json.dumps(out)))
     try:
         r = dict(steps.lids(car, dict(doc, select={}))); notes += r.pop("notes", [])
         for k, v in r.items(): roles[k] = v["parts"]; hinges[k] = {x: v.get(x) for x in ("hinge", "axis", "angle", "slide")}
-    except Exception: traceback.print_exc(); notes.append("The doors could not be looked for. Choose Manual."); failed = True
+    except Exception as e: traceback.print_exc(); notes.append("The doors could not be looked for. Choose Manual."); out["failed"] = True; out["why"] = why(e, "doors, hood and trunk"); out["turned"] = "wheel positions" in str(e)
+    got = []; hood = [(p["node"], p["mat"], p.get("tris")) for p in roles.get("hood", [])] or None
+    def motor():                                   # as long as all the rest of this function: at the same time
+        try: got.append((engine(car, hood), None))
+        except Exception as e: traceback.print_exc(); got.append((None, e))
+    job = threading.Thread(target=motor, daemon=True); job.start(); tell()
     try: r = dict(steps.lamps(car, dict(doc, select={}))); notes += r.pop("notes", []); roles.update(r)
-    except Exception: traceback.print_exc(); notes.append("The lamps could not be looked for. Choose Manual."); failed = True
-    try: roles["engine"] = engine(car, [(p["node"], p["mat"], p.get("tris")) for p in roles.get("hood", [])] or None)
-    except Exception: traceback.print_exc(); notes.append("Engine: it could not be looked for. Choose Manual.")
-    return dict(roles=roles, hinges=hinges, notes=notes, failed=failed)
+    except Exception as e: traceback.print_exc(); notes.append("The lamps could not be looked for. Choose Manual."); out["failed"] = True; out.setdefault("why", why(e, "lamps"))
+    tell()
+    def join():
+        job.join()
+        if got and got[0][1] is None: roles["engine"] = got[0][0]
+        else: notes.append("Engine: it could not be looked for. Choose Manual.")
+    if later: out["engine"] = join
+    else: join()
+    return out
 
 def points(scene, parts):
     t = []

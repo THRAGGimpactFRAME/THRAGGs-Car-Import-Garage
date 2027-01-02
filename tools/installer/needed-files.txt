@@ -56,7 +56,8 @@ tools/scratch-rims/build/rimhub.py                    same
 tools/scratch-rims/rimsizes.txt                       same
 tools/scratch-rims/rimsizes-rear.txt                  same
 build/main091/larp_runtime.dll                        goes into LMB
-build/plugin-final/Release/modded_bodies.asi          goes into LMB
+build/plugin-final/Release/modded_bodies.asi          goes into LMB, Tequila or CNF
+build/cnf-host/Release/car_host.dll                   goes into Tequila (native/mods) or CNF (bin/DWrite.dll)
 # plugin/modded_bodies.txt: ship it WITHOUT cars (firstrun.py makes an empty one when it is missing: first comment line + "enginesound|on")
 # Python: tools/python/** or tools/venv/** (3.12) with numpy, pillow, mmh3, zopfli, zstandard, PyOpenGL, PySide6
 # Outside the project, a new PC may lack: Visual C++ runtime (firstrun.py puts Python's own vcruntime140.dll next to the two .exe)

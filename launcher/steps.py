@@ -5,7 +5,7 @@ from ctypes import wintypes
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(Path(__file__).parent))
-import areas, buildhooks, carparts, edits, extras, fit, rooftop, zones
+import areas, buildhooks, carparts, edits, extras, fit, partnames, rooftop, unmerge, zones
 CARS, DOWN, LOGS, TOOLS = Path(os.environ.get("RCB_CARS") or ROOT/"cars"), ROOT/"downloads", Path(os.environ.get("RCB_LOGS") or ROOT/"tools/logs"), ROOT/"tools/scripts"   # RCB_CARS, RCB_LOGS: other folders, for tests
 sys.path.append(str(TOOLS)); import places
 PY, LIST = next((p for p in (ROOT/"tools/python/python.exe", ROOT/"tools/venv/Scripts/python.exe") if p.is_file()), Path(sys.executable)), ROOT/"plugin/modded_bodies.txt"
@@ -209,6 +209,7 @@ def convert(download, model, name, maker="", year="", author="", say=print):
     except Exception: (LOGS/f"paint-{car.name}.log").write_text(traceback.format_exc(), encoding="utf-8")
     if not s["paint"]: notes.append("No body color was found. Click the body on the page Colors and choose \"Body color\".")
     if notes: doc["notes"] = list(dict.fromkeys(notes))
+    if odd_size(doc): raise Problem("This car file is not the size of a car: "+odd_size(doc).split("(")[1].split(")")[0]+". It was probably saved in the wrong unit, like centimeters. Please use another file of this car.")
     say("Measuring the wheels"); m = fit.measure(car/"vehicle.glb", doc["wheels"], doc["exclude"]); doc["measured"] = m; doc["fit"] = fit.propose(m)
     doc["color"] = own_color(download, model)
     if OWN_RIMS:
@@ -267,19 +268,19 @@ def rim_sizes(car, doc, js=None):
     if not _rimfit:
         import importlib.util
         spec = importlib.util.spec_from_file_location("rimfit", RIM_TOOLS/"rimfit.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _rimfit.append(m)
-    js, f = js or rims_of(car, doc), doc["fit"]; return _rimfit[0].fit(js["corners"], {"front": (f["radius_front"], f["width"]), "rear": (f["radius_rear"], f["width"])})
+    js, f = js or rims_of(car, doc), doc["fit"]; f = fit.built_fit(car, doc); return _rimfit[0].fit(js["corners"], {"front": (f["radius_front"], f["width"]), "rear": (f["radius_rear"], f["width"])})
 def own_rims(car, doc):
     """True: this car is built with the rims of its model: they are chosen, and they could be taken out"""
     return bool(OWN_RIMS and doc.get("own_rims") and (rims_of(car, doc) or {}).get("ok"))
 def join_rims(car, doc):
     """the last step of prepare(). -> a sentence when the car keeps the game's rims after all"""
     if not own_rims(car, doc): return ""
-    run(HERE/"rimjoin.py", car, car/"ownrims", RIM_TOOLS, ",".join(fit.items(doc["fit"])), log=f"rj-{car.name}.log", need=False)
+    run(HERE/"rimjoin.py", car, car/"ownrims", RIM_TOOLS, ",".join(fit.items(fit.built_fit(car, doc))), log=f"rj-{car.name}.log", need=False)
     return "" if (load(car/"settings.json") or {}).get("rim_item") else RIM_SAY["broken"]
 
 def body_paint(car, exclude=(), have=()):
     """numbers of the materials that are the body color, for a car whose paint newcar.py did not take: it passes over every paint with a picture, but some authors put a plain blank picture on it (Ferrari Purosangue: "x3_null"). [] when the file has no paint.
-    have: what newcar.py took. Then only what it passed over is added: paint with a blank picture and the painted shuts of doors and lids ("vehicle_shuts"), if the file gives them the car's own color"""
+    have: what newcar.py took. Then only what it passed over is added: paint with a blank picture, and the painted shuts of doors and lids ("vehicle_shuts", with or without a picture), if the file gives them the car's own color"""
     import io, numpy as np; from PIL import Image
     f = edits.Glb(Path(car)/"vehicle.glb"); g = f.g; use = {}; M = g["materials"]; out = set(exclude or ())
     for x, _, wheel in f.walk():
@@ -293,7 +294,7 @@ def body_paint(car, exclude=(), have=()):
         try: v = g["bufferViews"][g["images"][g["textures"][t["index"]]["source"]]["bufferView"]]; o = v.get("byteOffset", 0); return max(np.asarray(Image.open(io.BytesIO(bytes(f.b[o:o+v["byteLength"]]))).convert("RGB").resize((64, 64)), float).std((0, 1))) < 6
         except (KeyError, IndexError, OSError, ValueError): return False
     slot = lambda m: (lambda c: int(c[1]) if c and len(c) > 1 and int(c[0]) == 2 else 0)(((m.get("extras") or {}).get("gta5") or {}).get("color")); all_ = [(n, i) for i, n in use.items() if i >= 0 and M[i].get("name", "").startswith(("vehicle_paint", "carpaint"))]
-    if have: return sorted({*have, *(i for i, n in use.items() if i >= 0 and n > 20 and M[i].get("name", "").startswith(("vehicle_paint", "carpaint", "vehicle_shuts")) and slot(M[i]) == 1 and plain(M[i]))} if any(slot(M[i]) == 1 for i in have) else have)
+    if have: return sorted({*have, *(i for i, n in use.items() if i >= 0 and n > 20 and slot(M[i]) == 1 and (M[i].get("name", "").startswith("vehicle_shuts") or M[i].get("name", "").startswith(("vehicle_paint", "carpaint")) and plain(M[i])))} if any(slot(M[i]) == 1 for i in have) else have)
     for test in (lambda m: plain(m) and slot(m) == 1, plain, lambda m: slot(m) == 1):      # the car's own color, any plain paint, a paint with a drawing
         r = [(n, i) for n, i in all_ if test(M[i])]
         if r: top = max(r)[0]; return sorted(i for n, i in r if n > .15*top)
@@ -400,6 +401,7 @@ def prepare(car, doc, say=print):
     if more: picks["_body"] = {**picks.get("_body", {}), **more}
     if body_of(doc)["roof"] == "off" and picks.get("roof"): gone += [dict(p, do="hide") for p in lids(car, doc).get("roof", {}).get("parts", [])]; picks.pop("roof")      # with the small pieces lying on it
     added, why = color_areas(car, doc); said = doc["edits"]
+    added += buildhooks.run("more_edits", doc, car, doc, say)
     doc = dict(doc, select=picks, edits=[*said, *added, *gone]); extra = edits.apply(car/"vehicle.glb", car/"edit.glb", doc["edits"], with_engine(car, doc), doc.get("engine"), doc["exclude"]); f = doc["fit"]
     mine = edits.new_names(doc.get("select"))      # parts picked by hand take these names; edits.py has left out the old ones
     s = load(car/"settings.json", {}); s.update({"from": "edit.glb", "model": doc["model"], "name": doc["name"], "manufacturer": doc["maker"] or "Car", "year": doc["year"] or "2020",
@@ -408,7 +410,7 @@ def prepare(car, doc, say=print):
     if "mesh" in s["area_kinds"]: s["area_kinds"]["mesh"] = MESH_START
     if "pipe" in s["area_kinds"] and any(a["use"] == "zone pipe" for a in added): s["area_kinds"]["pipe"] = pipe_start(car, said, added)
     s.pop("rim_item", None); (car/"rims-game.npz").unlink(missing_ok=True)      # the rims come back at the very end
-    s.setdefault("config", {})["axle_out"] = [f["out_front"], f["out_rear"]]; save(car/"settings.json", s)
+    built = fit.built_fit(car, doc); set_size(s.setdefault("config", {}), doc); s["config"]["axle_out"] = [built["out_front"], built["out_rear"]]; save(car/"settings.json", s)
     if not (car/"gloss.json").is_file() and "gloss" not in (edits.Glb(car/"vehicle.glb").g["asset"].get("extras") or {}) and doc.get("download") and (DOWN/doc["download"]).is_dir():      # converted before the gloss was read
         run("gta5gloss.py", car, DOWN/doc["download"], log=f"gg-{car.name}.log", need=False)
     if not s["paint"]: raise Problem("No part has the body color yet. Click the body in the 3D view and choose \"Body color\".")
@@ -427,6 +429,7 @@ def prepare(car, doc, say=print):
     run("lampskin.py", "fix", car, log=f"ls-{car.name}.log", need=False)   # dark inner sides that ended up outside a lamp would dim it
     say("Making room for the license plate"); run("platefit.py", car, "--write", log=f"pf-{car.name}.log", need=False)   # the model's own plate goes, the game hangs its own there
     run("seatfit.py", car, "--write", log=f"sf-{car.name}.log", need=False)   # last on the body: driver and passenger sit in the model's seats, heads below its roof
+    body = load(car/"body.vehicle"); set_doors(body["config"], doc); save(car/"body.vehicle", body)
     if own_rims(car, doc):
         say("Putting on the model's rims"); no = join_rims(car, doc)
         if no: done = {**done, "notes": [*done.get("notes", []), no]} if isinstance(done, dict) else [*(done or []), no]
@@ -461,7 +464,7 @@ def donor():
 
 def seen(car, doc, name, work, roles):
     """work(), or what it said last time when nothing that matters has changed: cars/<car>/view-<name>.json (lids.json is the plugin's)"""
-    f, v = car/f"view-{name}.json", car/"vehicle.glb"; s = doc.get("select") or {}; code = [*(HERE/n for n in ("edits.py", "steps.py", "carparts.py", "bodykit.py", "bumpercut.py", "rooftop.py")), TOOLS/"lightglass.py", TOOLS/"roofslide.py", ROOT/"src/vehicle-forge/compiler/moving_parts.py", ROOT/"src/vehicle-forge/compiler/loose_parts.py"]
+    f, v = car/f"view-{name}.json", car/"vehicle.glb"; s = doc.get("select") or {}; code = [*(HERE/n for n in ("edits.py", "steps.py", "carparts.py", "bodykit.py", "bumpercut.py", "rooftop.py")), TOOLS/"lightglass.py", TOOLS/"roofslide.py", HERE/"partnames.py", HERE/"unmerge.py", ROOT/"src/vehicle-forge/compiler/moving_parts.py", ROOT/"src/vehicle-forge/compiler/loose_parts.py"]
     now = hashlib.sha256(json.dumps([v.stat().st_size, v.stat().st_mtime_ns, doc.get("edits"), doc.get("exclude"), doc.get("paint"), {r: s[r] for r in roles if edits.by_hand(s, r)}, body_of(doc), [x.stat().st_mtime_ns for x in code]], sort_keys=True).encode()).hexdigest()
     try: old = load(f)
     except ValueError: old = None
@@ -483,7 +486,14 @@ def opened(car, doc, roles):
     for m in f.g["materials"]:                              # as bodyonly.py: every lamp of the file glows
         if "lightsemissive" in m.get("name", "") and "script_rt" not in m["name"]: e = m.setdefault("extensions", {}).setdefault("KHR_materials_emissive_strength", {}); e["emissiveStrength"] = max(e.get("emissiveStrength", 1), 20)
     for i in {*doc.get("paint", []), *paint}: f.g["materials"][i]["name"] = "carpaint body"
+    partnames.apply(f, names_kept(car, doc))      # from here on every search reads the same words, and only as far as the place agrees
+    unmerge.apply(f, doc.get("wheels"), names_kept(car, doc), was)      # a file with one mesh per material: doors and trunk are put together from its pieces
     return f, was, total
+
+def names_kept(car, doc):
+    """parts that partnames.py leaves as they are: those left out, and those that import.vehicle names (the wheels)"""
+    W = (load(Path(car)/"import.vehicle", {}) or {}).get("config", {})
+    return {*(doc.get("exclude") or []), *(q.get("node") for k in ("wheels", "wheel_measurements") for q in W.get(k, {}).values())}
 
 def listed(rows, total):
     """[(node name, material, numbers)] -> parts for launcher.json; total: triangles of each piece in vehicle.glb"""
@@ -542,6 +552,8 @@ def find_lids(car, doc):
         if r not in find:
             why = next((t.split("stays fixed: ")[1] for t in told if t.startswith(r+" stays fixed: ")), ""); w = WORD[r]; size = re.match(r"([\d.]+) m is", why)
             if hand and not s[r].get("parts"): pass         # closed on purpose
+            elif size and float(size[1]) < .3:                # a handle or a bone alone: the file has no such part at all
+                if r in M.MAIN: notes.append(f"This car file has no separate {w}, so it stays closed. You can pick it by hand.")
             elif size: notes.append(f"The {w} is too {'small' if float(size[1]) < .9 else 'big'} to be a {w.split()[-1]}, so it stays closed.")
             elif why == "wrong side": notes.append(f"The {w} is not on the {w.split()[0]} side of the car, so it stays closed.")
             elif why == "wrong end": notes.append(f"The {w} is not at the {'front' if r == 'hood' else 'back'} of the car, so it stays closed.")
@@ -549,15 +561,20 @@ def find_lids(car, doc):
             elif hand: notes.append(f"The parts picked for the {w} are not on this car any more.")
             elif r in M.MAIN: notes.append(f"This car file has no separate {w}, so it stays closed. You can pick it by hand.")
             continue
-        rows = [was[id(q)] for n in find[r] for q in prims(number[n]) if id(q) in was]
+        off = {(i, k): on for (i, role), L in done.items() if role == "off_"+r for k, _, on in L}      # a lamp half in a part of the lid that stays on the body
+        rows = [(*was[id(q)][:2], was[id(q)][2][~off[number[n], k]]) if (number[n], k) in off else was[id(q)] for n in find[r] for k, q in enumerate(prims(number[n])) if id(q) in was]
         for (i, role), L in done.items():
             if role == r: rows += [(*was[id(q)][:2], was[id(q)][2][on]) for k, _, on in L for q in [prims(i)[k]] if id(q) in was]
         axis, angle = OPEN[r]; slide = None
         if r in ("door_left_rear", "door_right_rear") and rear_back(car, doc): angle = -angle
         if r in ("sunroof", "roof"): angle = moving["extra"][r]["angle"]; d = moving["extra"][r]["slide"]; slide = [round(float(v), 4) for v in turn[:3, :3]@[d[0], d[2], -d[1]]]
         out[r] = dict(parts=listed(rows, total), hinge=back(hinge[r]), axis=axis, angle=angle, slide=slide)
-        out[r]["sure"] = s[r].get("sure", 1.) if hand else .95 if any(re.match(NAMED[r], home[number[n]], re.I) for n in find[r]) else .7
+        out[r]["sure"] = s[r].get("sure", 1.) if hand else .55 if any(n in f.doubted for n in find[r]) else .95 if any(re.match(NAMED[r], home[number[n]], re.I) for n in find[r]) else .7
         if r == "roof" and kind["roof"] == "off": out[r]["gone"] = True      # these parts are left out
+    if f.swapped: notes.append("This car file has left and right the wrong way round in its names. Its parts were taken by where they are.")
+    if f.unmerged is not None:
+        if any(r.startswith("door") for r in out): notes.append(unmerge.NOTE_CUT)
+        else: notes[:] = [n for n in notes if "door, so it stays closed" not in n]; notes.append(unmerge.NOTE_NONE)
     return {**out, "notes": notes}
 
 def lamps(car, doc):
@@ -583,10 +600,35 @@ def find_lamps(car, doc):
     return {**out, "notes": notes}
 
 PART_KINDS = carparts.KINDS          # [{id, name, group, side, used, pick}]: all kinds of parts that find_parts() looks for
-def find_parts(car, doc):
-    """{id of PART_KINDS: {"parts": as in lids() and lamps(), "sure": 0..1, "note": short sentence or ""}}: every part of the car that one can use, see through or color. Only the kinds that were found"""
+class _Partial(Exception): pass
+def odd_size(doc):
+    """"" for a car of a car's size, else why nearly nothing can be looked for: every search measures in metres, and a car file in centimetres makes some of them ask for many GB of memory"""
+    try: w = doc["wheels"]; d = sum(((w["lf"][i]+w["rf"][i])/2-(w["lr"][i]+w["rr"][i])/2)**2 for i in range(3))**.5
+    except (KeyError, IndexError, TypeError): return ""
+    return "" if .8 < d < 9 else f"This car file is not the size of a car (front and rear wheels are {d:.{0 if d >= 10 else 1}f} m apart), so most parts can't be found by themselves."
+_partial = {}                        # the last answer that lacked the doors or the lamps: not saved, and not worked out twice
+def find_parts(car, doc, partial=False):
+    """partial: when the doors or the lamps can't be looked for, the other parts still come (for the window; a build stops as before).
+    {id of PART_KINDS: {"parts": as in lids() and lamps(), "sure": 0..1, "note": short sentence or ""}}: every part of the car that one can use, see through or color. Only the kinds that were found"""
     if doc.get("hand"): import handcar; return handcar.find_parts(car, doc)
-    return seen(car, doc, "parts", lambda: carparts.find(car, doc, lids(car, doc), lamps(car, doc)), (*edits.NAME, *edits.LENS, *edits.LIGHT))
+    if partial and odd_size(doc): return {}
+    roles = (*edits.NAME, *edits.LENS, *edits.LIGHT)
+    if not partial: return seen(car, doc, "parts", lambda: carparts.find(car, doc, lids(car, doc), lamps(car, doc)), roles)
+    v = (car/"vehicle.glb").stat(); key = json.dumps([str(car), v.st_size, v.st_mtime_ns, doc.get("edits"), doc.get("exclude"), doc.get("paint"), doc.get("select") or {}, body_of(doc)], sort_keys=True)
+    if key in _partial: return _partial[key]
+    lost = []
+    def got(find, empty):
+        try: return find(car, doc)
+        except Exception as e: traceback.print_exc(); lost.append(e); return empty
+    def work():
+        r = carparts.find(car, doc, got(lids, {"notes": []}), got(lamps, {**{r: [] for r in (*edits.LENS, *edits.LIGHT)}, "notes": []}))
+        if lost: raise _Partial(r)
+        return r
+    try: return seen(car, doc, "parts", work, roles)
+    except _Partial as p:
+        _partial.clear()
+        if not any(isinstance(e, (MemoryError, OSError)) for e in lost): _partial[key] = p.args[0]
+        return p.args[0]
 
 # ---------- which kind of body: doc["body"] = {id: value}; what is missing is the first choice ----------
 BODY_OPTIONS = [
@@ -667,17 +709,36 @@ def hand_doc(car, model):
 def own_body(car):
     """the finished body without pictures"""
     f = car/"body-own.glb"; return f if f.is_file() else car/"body.glb"
+def size_hand(car, work, doc):
+    """a ready-made car in real size: the size into its work copy, and the wheels (also the model's rims) to match. -> sentences"""
+    import handcar
+    s = load(work/"settings.json"); p = load(work/"body.vehicle"); set_size(s.setdefault("config", {}), doc); set_size(p["config"], doc); set_doors(p["config"], doc)
+    save(work/"settings.json", s); save(work/"body.vehicle", p)
+    if "size" not in p["config"]: return []
+    m = handcar.made(car, doc["model"]); base = {**m["fit"], **fit.made_fit(car, m["fit"])}; built = fit.built_fit(car, doc)
+    mine = {"fit": built, **({"rims": doc.get("rims")} if fit.items(built) != fit.items(base) else {})}
+    return handcar.change_wheels(car, work, doc, mine, dict(m, fit=base))
 def build_hand(car, doc, say=print):
     """a ready-made car: a fresh copy of it with the player's choices, built. The finished files of the car stay as they are"""
     import handcar
     global _start
     car = Path(car); now = handcar.state_of(car, doc); mark = car/handcar.WORK/"of.txt"; _start = 0.
     if doc.get("built_from") == now and doc.get("package") and Path(doc["package"]).is_dir() and mark.is_file() and mark.read_text() == now: say("Nothing changed: using the finished files"); return []
-    _start = .7; say = track(say, PREPARE+COMPILE, 0, _start); work, notes = handcar.prepare(car, doc, say)
+    _start = .7; say = track(say, PREPARE+COMPILE, 0, _start); work, notes = handcar.prepare(car, doc, say); notes += size_hand(car, work, doc)
     say("Building the game files (about 1 minute)"); text = run(FORGE_RUN, "compile", beamed(work, car.name), log=f"c-{car.name}.log", say=say); m = re.search(r"^PACKAGE (.+)$", text, re.M)
     if not m: raise Problem(reason(text))
     notes += buildhooks.run("package", doc, Path(m[1].strip()), work, doc, say)
+    if (work/"lids.json").is_file(): save(work/"lids.json", sized_lids(load(work/"lids.json", []), m[1].strip()))      # hinges for the plugin, in the size of the build
     before = doc.get("package"); doc.update(package=m[1].strip(), built_from=now, state="built", built=str(datetime.datetime.now())[:16]); mark.write_text(now); handcar.save(car, doc); clear_builds(doc["model"], doc["package"], before); return notes
+def sized_lines(car, doc, rows):
+    """the game's list with the tires of this ready-made car as its size asks; the ones it was made with are kept in fit-made.json"""
+    import handcar
+    h = model_hash(doc["model"]); base = next((a for a, b in WINGS.items() if b == h), h); m = handcar.made(car, doc["model"])
+    if (doc.get("size") or fit.SIZE).get("mode") == "old" and not (car/"fit-made.json").is_file(): return rows      # as before
+    built = fit.built_fit(car, doc)
+    if not (car/"fit-made.json").is_file(): save(car/"fit-made.json", fit.made_fit(car, m["fit"]))
+    items = ",".join([doc.get("rims") or m["rims"] or "1793424d", *fit.items(built)])
+    return ["|".join([*l.split("|")[:3], items, *l.split("|")[4:]]) if l.startswith(f"body|{base}|") else l for l in rows]
 def install_hand(car, doc, say=print):
     import handcar
     if game_running(): raise Problem("GTA 6 is running. Close the game first.")
@@ -685,7 +746,10 @@ def install_hand(car, doc, say=print):
     if back and not any(l.startswith(f"body|{base}|") for l in rows):      # it was taken out: its own lines come back first
         mine = regroup(back["lines"], hosts()); rows = [l for l in mine if l.startswith("host|")]+rows+[l for l in mine if not l.startswith("host|") and l not in rows]
     told = say; say = track(say, INGAME, _start, 1); say("Putting the car in"); run(FORGE_RUN, "install", doc["package"], doc["model"], "later", log=f"i-{car.name}.log")
-    write(handcar.lines_of(car, doc, car/handcar.WORK, rows)); to_game(told, _start); (car/"put-back.json").unlink(missing_ok=True)
+    new = sized_lines(car, doc, handcar.lines_of(car, doc, car/handcar.WORK, rows))
+    if real_doors(car/handcar.WORK, doc["package"]): save(car/"doors-made.json", {"real": True})      # for the way of sitting (vehicle_runtime/heads.py)
+    else: (car/"doors-made.json").unlink(missing_ok=True); new = [l for l in new if not l.startswith(f"doors|{h}|")]
+    write(new); to_game(told, _start); (car/"put-back.json").unlink(missing_ok=True)
     if "look" in doc: start_look(doc)
     shutil.rmtree(car/handcar.WORK, ignore_errors=True)      # about 40 MB a car; the next build makes it again
     doc.update(state="installed"); handcar.save(car, doc)
@@ -724,8 +788,8 @@ def hand_give(car, doc, others):
     import handcar
     return handcar.give(car, doc, others)
 
-WINDOW = {"app.py", "setupwin.py", "firstrun.py", "ui.py", "dialogs.py", "garage.py", "gamecars.py", "checks.py", "progress.py", "history.py", "colors.py", "kinds.py", "pick.py", "areaview.py", "view3d.py", "startlook.py", "beam.py", "optional.py", "share.py",
-          "toolpages.py", "removecar.py", "handlingdata.py", "handcar.py", "buildhooks.py", "rigpages.py", "curated.py", "liverymaker.py", "materialspage.py"}      # files that change nothing in an added car's build: a new version of them is no reason to build again
+WINDOW = {"guide.py", "report.py", "reportwin.py", "app.py", "setupwin.py", "firstrun.py", "ui.py", "dialogs.py", "garage.py", "gamecars.py", "checks.py", "progress.py", "history.py", "colors.py", "kinds.py", "pick.py", "areaview.py", "view3d.py", "startlook.py", "beam.py", "optional.py", "share.py",
+          "toolpages.py", "removecar.py", "handlingdata.py", "handcar.py", "buildhooks.py", "rigpages.py", "curated.py", "liverymaker.py", "materialspage.py", "sizedata.py", "originalpaint.py", "runners.py", "runnercheck.py", "otherrunner.py", "runnerbox.py", "runner-sites.json", "runner-tested.json", "sizepage.py", "partcolorpage.py", "viewextra.py", "hideparts.py", "lampview.py", "previewbar.py", "crashpreview.py", "insidefix.py"}      # files that change nothing in an added car's build: a new version of them is no reason to build again
 def counts(name, doc):
     """does a new version of this file of the launcher mean that the car has to be built again?"""
     if name in WINDOW or name.endswith("page.py") or name.startswith("play"): return False
@@ -733,7 +797,7 @@ def counts(name, doc):
     return not key or bool(doc.get(key))
 def state_of(car, doc, names=("name", "maker", "year")):
     """changes as soon as anything that goes into the build changes: the car's settings, its pictures, its file, our build scripts"""
-    h = hashlib.sha256(json.dumps({**{k: doc.get(k) for k in ("model", *names, "paint", "exclude", "edits", "fit")}, **{k: doc[k] for k in ("select", "engine", "body", *buildhooks.KEYS) if doc.get(k)}, **({"own_rims": True} if own_rims(car, doc) else {})}, sort_keys=True).encode()); mine = own_rims(car, doc)
+    h = hashlib.sha256(json.dumps({**{k: doc.get(k) for k in ("model", *names, "paint", "exclude", "edits", "fit")}, **{k: doc[k] for k in ("select", "engine", "body", *buildhooks.KEYS) if doc.get(k)}, **({"own_rims": True} if own_rims(car, doc) else {}), "size": fit.size_key(doc), "doors": doc.get("doors") or "real"}, sort_keys=True).encode()); mine = own_rims(car, doc)
     files = [car/"liveries.json", car/"vehicle.glb", *sorted((car/"livery").rglob("*")), *(ROOT/"tools/scripts"/n for n in SCRIPTS), *(f for f in sorted(HERE.glob("*.py")) if counts(f.name, doc) and (mine or f.name not in RIM_FILES)), *([FORGE_RUN, RIM_TOOLS/"usecopy.py"] if OWN_RIMS else []), *([HERE/"rimcut.json", *(RIM_TOOLS/n for n in ("addrims.py", "rimfit.py", "rimhub.py")), *sorted(RIM_TOOLS.parent.glob("rimsizes*.txt"))] if mine else []), *sorted(f for k in ("compiler", "research", "studio") for f in (FORGE/k).glob("*") if f.suffix in (".py", ".dll"))]
     for f in files:
         if f.is_file(): h.update(f"{f.name} {f.stat().st_size} ".encode()); h.update(f.read_bytes() if f.stat().st_size < 9 << 20 else str(f.stat().st_mtime_ns).encode())
@@ -797,20 +861,47 @@ def model_hash(name):
 
 def clean(t): return re.sub(r"[|\r\n]+", " ", t).strip()
 PANES = dict(door_left_rear=49, door_right_rear=48)      # the joint of the window in a rear door (more_glass.py); the plugin turns it with the door
-def lid_lines(car, model):
+def set_size(config, doc):
+    """the key "size" of a car into the config of its body file (compiler/real_size.py); mode "old" = as before: no key"""
+    size = fit.size_key(doc)
+    if size.get("mode") == "old": config.pop("size", None)
+    else: config["size"] = size
+REAR = ("door_left_rear", "door_right_rear")
+def set_doors(config, doc):
+    """a body with two rear doors gets the game's own (compiler/rear_doors.py): people get in at the back as in any car. doc["doors"] = "old": turned by the plugin, as before"""
+    moving = config.get("moving_parts")
+    if not moving: return
+    if (doc.get("doors") or "real") != "old" and set(REAR) <= set(moving.get("extra", {})): moving["real_doors"] = True
+    else: moving.pop("real_doors", None)
+def real_doors(car, package=None):
+    """has this build real rear doors? Asked of the package that is in the game, else of the body file it is built from"""
+    built = load(Path(package).parent/"config.json") if package else None
+    return bool(((built if built is not None else (load(Path(car)/"body.vehicle") or {}).get("config")) or {}).get("moving_parts", {}).get("real_doors"))
+def size_map(package):
+    """3 x 4: the car's metres before -> as built, of the package in the game; None for a car in its old size"""
+    return ((load(Path(package).parent/"config.json") or {}).get("size_map")) if package else None
+def sized_lids(rows, package):
+    """the entries of lids.json, hinge and slide in the size of the build"""
+    A = size_map(package)
+    if not A: return rows
+    turn = lambda v, move: [round(sum(A[i][j]*v[j] for j in range(3))+(A[i][3] if move else 0.), 4) for i in range(3)]
+    return [dict(x, hinge=turn(x["hinge"], True), slide=turn(x["slide"], False)) for x in rows]
+def lid_lines(car, model, package=None):
     """rear doors and sunroof of a car for the plugin, from cars/<car>/lids.json (made by moving_parts.py)"""
     t = lambda v: ",".join(f"{x:g}" for x in v)
-    return [f"lid|{model_hash(model)}|{x['role']}|{x['bone']}|{t(x['hinge'])}|{t(x['axis'])}|{x['angle']:g}|{t(x['slide'])}"+(f"|{x.get('pane', PANES[x['role']])}" if x["role"] in PANES else "") for x in load(car/"lids.json", [])]
+    real = real_doors(car, package)      # "doors|<model>|4": four doors and four seats of the game's own, the plugin turns no rear door
+    return [f"lid|{model_hash(model)}|{x['role']}|{x['bone']}|{t(x['hinge'])}|{t(x['axis'])}|{x['angle']:g}|{t(x['slide'])}"+(f"|{x.get('pane', PANES[x['role']])}" if x["role"] in PANES else "") for x in sized_lids(load(car/"lids.json", []), package)
+            if not (real and x["role"] in REAR)] + ([f"doors|{model_hash(model)}|4"] if real else [])
 def add_lids(car, model):
     """for a car that is in the list already (also one made by hand): only its rear doors and sunroof anew"""
-    h = model_hash(model); write([l for l in lines() if not l.startswith(f"lid|{h}|")]+lid_lines(car, model))
+    h = model_hash(model); write([l for l in lines() if not l.startswith((f"lid|{h}|", f"doors|{h}|"))]+lid_lines(car, model))
 
 def rim_lines(car, model, package):
     """the model's own rims (rims.inc in the plugin): rim|<model>|<part number>|<materials, counted from the end, the last one = 0>|<rim size item>[:<rear one>]|<way>. None when the car has the game's rims"""
     item = (load(car/"settings.json") or {}).get("rim_item"); rows = load(Path(package)/"package.json", {}).get("materials", []) if item and package else []
     n = [len(rows)-1-i for i, x in enumerate(rows) if x["name"].startswith(("carpaint zone rim", "vehicle_mesh rim "))]; return [f"rim|{model_hash(model)}|163|{','.join(map(str, n))}|{item}|3"] if n else []
 
-HOOK_WORDS = ("sound", "glow", "finish", "surface", "curated", "area", "tough")     # the list lines of the tool pages
+HOOK_WORDS = ("sound", "glow", "finish", "surface", "curated", "area", "tough", "stance", "zonename", "zonemat")     # the list lines of the tool pages
 def with_hooked(rows, car, doc, h):
     """rows with this car's lines from the tool pages renewed (buildhooks "lines")"""
     words = {*HOOK_WORDS, *doc.get("hook_words", [])}; both = (h, WINGS.get(h)); extra = buildhooks.run("lines", doc, car, doc, h, Path(doc["package"]))
@@ -826,10 +917,10 @@ def register(car, doc):
     h, host = model_hash(doc["model"]), doc["host"]; keep = [l for l in lines() if not l.startswith(f"body|{h}|")]; known = hosts()
     if host["hash"] not in known: g = "g"+host["hash"][-8:]; keep.append(f"host|{host['hash']}|{g}|{clean(host['name'])}")
     else: g = known[host["hash"]][0]
-    items = ",".join([doc["rims"] or "1793424d", *fit.items(doc["fit"])])
+    items = ",".join([doc["rims"] or "1793424d", *fit.items(fit.built_fit(car, doc))])
     title = " ".join(x for x in (doc["maker"], doc["name"]) if x)
     keep = [l for l in keep if not l.startswith(f"look|{h}|") and not l.startswith((f"piece|{h}|", f"color|{h}|", f"inside|{h}|", f"pane|{h}|", f"laser|{h}|", f"rim|{h}|"))]+rim_lines(car, doc["model"], doc["package"]); keep.append(f"body|{h}|{g}|{items}|{zones.bits(car/"body.glb"):x}|{clean(title)}|{clean(title)} on the game's wheels.")
-    keep = [l for l in keep if not l.startswith(f"lid|{h}|")]+lid_lines(car, doc["model"])
+    keep = [l for l in keep if not l.startswith((f"lid|{h}|", f"doors|{h}|"))]+lid_lines(car, doc["model"], doc.get("package"))
     look = run("matroles.py", doc["package"], car/"body.glb", log=f"mr-{car.name}.log").splitlines(); keep += [l for l in look if l.startswith(("look|", "inside|", "pane|", "laser|"))]
     if (doc.get("color") or {}).get("item"): keep.append(f"color|{h}|{doc['color']['item']}")
     import pieces; ps = load(car/"pieces.json", []); keep += pieces.plugin_lines(h, pieces.numbers(Path(doc["package"]).parent, ps)) if ps else []; write(with_hooked(keep, car, doc, h))
@@ -837,7 +928,7 @@ WINGS = {"9c58d5a9ae89890b": "735e7bdb3063e234", "6cec66b9017fc0be": "f684b07847
 def write(keep):
     used = {c[2] for c in (l.split("|") for l in keep) if c[0] == "body"}   # a game car without bodies needs no line
     keep = [l for l in keep if not l.startswith("host|") or l.split("|")[2] in used]; there = {l.split("|")[1] for l in keep if l.startswith("body|")}; there |= {b for a, b in WINGS.items() if a in there}
-    keep = [l for l in keep if not l.startswith(("look|", "piece|", "color|", "inside|", "lid|", "pane|", "laser|", "rim|", *(w+"|" for w in HOOK_WORDS))) or l.split("|")[1] in there]   # and lamps and windows of a car that is out neither
+    keep = [l for l in keep if not l.startswith(("look|", "piece|", "color|", "inside|", "lid|", "doors|", "pane|", "laser|", "rim|", *(w+"|" for w in HOOK_WORDS))) or l.split("|")[1] in there]   # and lamps and windows of a car that is out neither
     t = LIST.with_name("modded_bodies.new"); t.write_text("\n".join(keep)+"\n", encoding="utf-8"); os.replace(t, LIST)
 
 def installed():
@@ -852,7 +943,7 @@ def programs():
     snap = k.CreateToolhelp32Snapshot(2, 0); e = _Program(); e.size = ctypes.sizeof(e); out = set(); ok = k.Process32FirstW(snap, ctypes.byref(e))
     while ok: out.add(e.name.lower()); ok = k.Process32NextW(snap, ctypes.byref(e))
     k.CloseHandle(snap); return out
-def game_running(): return bool(programs() & {"larp.exe", "larp-znver5.exe"})
+def game_running(): return bool(programs() & places.games())
 
 def tidy(new):
     """Vehicle Forge keeps the state before each change in a folder "restore-..." (up to 1.6 GB) and never clears it. The two newest that this launcher made stay; others, made before or by hand, are never touched"""
@@ -865,14 +956,14 @@ def to_game(say=print, start=None, looks=False):
     """looks: also the start look of every car, for an LMB that never had them"""
     if game_running(): raise Problem("GTA 6 is running. Close the game first.")
     say = track(say, INGAME[1:], start+(1-start)*INGAME[0][1]/sum(t for _, t in INGAME) if start is not None else 0, 1)
-    say("Preparing the game's start files"); m = re.search(r"^staged: (.+)$", run(FORGE_RUN, "stage", log="stage.log", say=say), re.M); say("Copying into your LMB"); t = run("tolmb.py", "install", log="tolmb.log"); tidy(m and Path(m[1].strip()))
+    say("Preparing the game's start files"); m = re.search(r"^staged: (.+)$", run(FORGE_RUN, "stage", log="stage.log", say=say), re.M); say("Copying into the game"); t = run(Path(__file__).with_name("runners.py"), "install", log="tolmb.log"); tidy(m and Path(m[1].strip()))
     here = installed() if looks else ()
     for f in CARS.glob("*/launcher.json") if here else ():
         d = load(f, {})
         if d.get("model") in here: start_look(d); save(f, d)
     return t   # RCB_LMB: another LMB folder, for tests (places.py)
 
-def plugins(): return (places.lmb() or ROOT/"no LMB chosen")/"bin/plugins"
+def plugins(): return places.plugins() or ROOT/"no LMB chosen"/"bin/plugins"
 def start_look(doc):
     """page "Parts": the color of the front lamps, one lamp off, the tint of front and rear lamps and the laser the car starts with"""
     import startlook

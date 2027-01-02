@@ -137,6 +137,8 @@ def lamps(B,src,left_out,config,say):
             else: out[k]=where(m,node,what)
         return out
     fresh={}
+    un={}; used_=set()      # the builder's names, as in config["panels"]: the second part of one name is "<name>__vf_<number>"
+    for k,x in enumerate(c.j["nodes"]): q=x.get("name",""); un[k]=q if q.strip() and q not in used_ else f"{q or 'node'}__vf_{k}"; used_.add(un[k])
     # 1. lamps of the source that are missing here
     for mi,M in enumerate(src.j["meshes"]) if src else ():
         node=src.node.get(mi,"")
@@ -165,10 +167,18 @@ def lamps(B,src,left_out,config,say):
                 n["double"]+=1; continue
             keep=~has&(tags!="")
             if not keep.any(): continue
-            o=max(under,key=under.get) if under else None; home=node if node in B.name else None
-            if o is not None and first[o]["node"] in moves and home not in moves: home=first[o]["node"]     # on a lid or bumper: it moves with that
-            elif home is None: home="chassis" if "chassis" in B.name else first[0]["node"]
-            i_=B.name[home]; X=c.j["nodes"][i_]
+            o=max(under,key=under.get) if under else None
+            same=[k for k,x in enumerate(c.j["nodes"]) if x.get("name","")==node and k in B.at]      # a file may have several parts with one name (a lamp on the lid and one on the fender): the one that is there
+            at_=next((k for k,x in enumerate(src.j["nodes"]) if x.get("mesh")==mi),None)      # the same node in body.glb as in the file it was made from: bodyonly.py and moving_parts.py only add at the end
+            if at_ in same: same=[at_]
+            elif len(same)>1:
+                q_=t.mean(1)[::max(1,len(t)//50)]
+                def far(k): return min((float(np.linalg.norm(q_[:,None]-x["t"].reshape(-1,3)[::max(1,len(x["t"])//1000)][None],axis=2).min(1).mean()) for x in first if B.nodeof[x["mi"]]==k),default=1e9)
+                same.sort(key=far)
+            i_=same[0] if same else None; u_=B.nodeof[first[o]["mi"]] if o is not None else None
+            if u_ is not None and un[u_] in moves and (i_ is None or un[i_] not in moves): i_=u_     # on a lid or bumper: it moves with that
+            elif i_ is None: i_=B.name["chassis"] if "chassis" in B.name else B.nodeof[first[0]["mi"]]
+            X=c.j["nodes"][i_]; home=X.get("name","")
             if "mesh" not in X: c.j["meshes"].append(dict(primitives=[])); X["mesh"]=len(c.j["meshes"])-1; B.nodeof[X["mesh"]]=i_; c.where[X["mesh"]]=B.at[i_]; c.node[X["mesh"]]=home
             inv=np.linalg.inv(B.at[i_]); dark=None
             if o is not None: dark=average(c,first[o]["p"],first[o]["ix"],B.mat(first[o]))

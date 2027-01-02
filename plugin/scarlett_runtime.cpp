@@ -1208,6 +1208,13 @@ uintptr_t game_image_base() noexcept {
     if (cached != 0u && check_pe_matches_scarlett(cached)) {
         return cached;
     }
+    // RealCarBodies: the program first (LarpMoreBetter, Tequila: it is the game), then 0x140000000 (CNF: cnf.exe maps the game there). The search through all of memory is the last way.
+    for (const uintptr_t at : {reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)), uintptr_t{0x140000000u}}) {
+        if (at != 0u && check_pe_matches_scarlett(at)) {
+            g_cached_base.store(at, std::memory_order_release);
+            return at;
+        }
+    }
 
     uintptr_t cursor = 0x10000u;
     MEMORY_BASIC_INFORMATION mbi{};

@@ -11,9 +11,9 @@ Contributions of any kind to **THRAGG's Car Import Garage** are appreciated: ide
 Please write down:
 
 1. What you did, what you expected, and what came instead. A screenshot helps a lot.
-2. **Versions**: the game, the runner (LMB or Tequila), other mods.
+2. **Versions**: the game, the runner (LMB, Tequila or CNF) with its version, other mods.
 3. **The car**: the name of the model and where it is offered, the GTA VI car it belongs to, and whether it was registered.
-4. **The log**: the end of `modded_bodies.log` for a fault in the game, or the page "Logs" of the launcher for a fault in a build. Where they are: [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md#where-the-logs-are).
+4. **The log**: "Report a bug" in the launcher collects it. By hand: the end of `modded_bodies.log` for a fault in the game, or the page "Logs" of the launcher for a fault in a build. Where they are: [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md#where-the-logs-are).
 
 Take your user name and folder names out of a log first. Don't attach car models or game files.
 
@@ -33,11 +33,11 @@ Say what you want to do in the game or in the launcher, and why. An example or a
 | Test what has not been tested enough, see [known issues](docs/TROUBLESHOOTING.md#not-tested-enough) | The game |
 | Row "Stock Calibration" that always says "Not owned" | C++ |
 | Headlight that sits wrong after a very hard crash | Python, C++, crash tests |
-| Launcher that installs into Tequila too | Python |
+| Play with the cars in Tequila with its own engine, or in another runner, and write down what happens | The game |
 | Script for the paint tables that are only stand-ins now, see [SETUP.md](SETUP.md#tables-from-the-game) | Python, C++ |
 | Launcher tests that run without the author's files | Python |
 
-Larger open work: more than two seats, rear windows that roll down, colors for one single car instead of all cars of a model.
+Larger open work: rear windows that roll down, colors for one single car instead of all cars of a model.
 
 ## Build and test
 

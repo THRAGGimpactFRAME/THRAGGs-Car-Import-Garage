@@ -9,8 +9,8 @@
 constexpr int kFinishes = int(std::size(kFinishNames)), kColors = int(std::size(kZonePaints)), kChrome = 3;
 static_assert(std::size(kFinishKinds) == std::size(kZonePaints), "paint_finishes.h: one line for each color of kZonePaints");
 
-struct Finish { uint64_t model = 0; uint32_t hidden = 0; std::array<int8_t, kZones> zone{}; int8_t in[3]{-1, -1, -1}; };   // -1 = never chosen: the start finish of the list, else the usual one
-std::vector<Finish> finishes; std::map<uint64_t, std::array<int8_t, kZones>> start_finish; std::map<uint64_t, uint32_t> start_hidden;
+struct Finish { uint64_t model = 0; uint64_t hidden = 0; std::array<int8_t, kZones> zone{}; int8_t in[3]{-1, -1, -1}; std::array<int8_t, kNamedBits> surf{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}; };   // surf: kSurfaces of a named zone   // -1 = never chosen: the start finish of the list, else the usual one
+std::vector<Finish> finishes; std::map<uint64_t, std::array<int8_t, kZones>> start_finish; std::map<uint64_t, uint64_t> start_hidden;
 struct Area { uint64_t model; int bit; std::vector<uint32_t> numbers; }; std::vector<Area> area_lines;
 struct Curated { uint64_t model; int number; std::string name; std::vector<std::pair<int, uint32_t>> sets; }; std::vector<Curated> curated;
 
@@ -20,14 +20,24 @@ Finish& finish_for(uint64_t m) {
     const auto k = finish_key(m); for (auto& f : finishes) if (f.model == k) return f;
     Finish f; f.model = k; f.zone.fill(-1); if (const auto s = start_hidden.find(k); s != start_hidden.end()) f.hidden = s->second; finishes.push_back(f); return finishes.back();
 }
-uint32_t hidden_of(uint64_t m) { if (const auto* f = finish_of(m)) return f->hidden; const auto s = start_hidden.find(finish_key(m)); return s != start_hidden.end() ? s->second : 0u; }
+uint64_t hidden_of(uint64_t m) { if (const auto* f = finish_of(m)) return f->hidden; const auto s = start_hidden.find(finish_key(m)); return s != start_hidden.end() ? s->second : 0ull; }
 int fin_of(uint64_t m, int k) {
     if (const auto* f = finish_of(m); f && f->zone[k] >= 0) return f->zone[k];
     const auto s = start_finish.find(finish_key(m)); return s != start_finish.end() && s->second[k] >= 0 ? s->second[k] : 0;
 }
+bool starts_hidden(uint64_t m, uint64_t bits) { const auto s = start_hidden.find(finish_key(m)); return s != start_hidden.end() && (s->second & bits); }   // an optional zone: its color page has a "No color" row
+int surface_of(uint64_t m, int bit) {   // of a named zone: what was chosen, else the surface the car starts with, else painted
+    const int i = bit - kNamedBit; if (i < 0 || i >= kNamedBits) return 0; if (const auto* f = finish_of(m); f && f->surf[i] >= 0) return f->surf[i];
+    for (const auto& s : surfaces) if (finish_key(s.model) == finish_key(m) && s.bit == bit && s.start) return s.surface; return 0;
+}
+void set_surface_saved(Finish& f, int bit, int surface) { if (bit >= kNamedBit && bit < kNamedBit + kNamedBits && surface >= 0 && surface < kSurfaceN) f.surf[bit - kNamedBit] = static_cast<int8_t>(surface); }
+// the surfaces of all named zones in one number (3 bits each), for what the cars show (looks.inc)
+void set_surface(uint64_t& all, int bit, int surface) { const int at = 3 * (bit - kNamedBit); if (at >= 0 && at < 3 * kNamedBits) all = (all & ~(7ull << at)) | (uint64_t(surface & 7) << at); }
+int surface_in(uint64_t all, int bit) { const int at = 3 * (bit - kNamedBit); return at >= 0 && at < 3 * kNamedBits ? int(all >> at & 7) : 0; }
+uint64_t surfaces_of(uint64_t m) { uint64_t all = 0; for (int b = kNamedBit; b < kNamedBit + kNamedBits; ++b) set_surface(all, b, surface_of(m, b)); return all; }
 int in_fin_of(uint64_t m, int i) { const auto* f = finish_of(m); return f && f->in[i] >= 0 ? f->in[i] : 0; }
 bool area_there(uint64_t m, int bit) { for (const auto& a : area_lines) if (a.model == m && a.bit == bit) return true; return false; }
-bool can_hide(uint64_t m, unsigned mine) { if (!mine) return false; for (int k = 0; k < kZones; ++k) if (mine >> k & 1 && !area_there(m, k)) return false; return true; }   // "No Outline" only where the list says which materials it is
+bool can_hide(uint64_t m, uint64_t mine) { if (!mine) return false; for (int k = 0; k < kZones; ++k) if (mine >> k & 1 && !area_there(m, k)) return false; return true; }   // "No Outline" only where the list says which materials it is
 
 const Tone* tone_of(uint32_t kind) {
     static std::map<uint32_t, size_t> at; const auto& all = tones(); if (at.empty()) for (size_t i = 0; i < all.size(); ++i) at.emplace(all[i].kind, i);
@@ -69,20 +79,23 @@ bool finish_row(const std::vector<std::string>& c) {   // the lines above; true:
         if (c.size() > 4) { std::istringstream in(c[4]); for (std::string x; std::getline(in, x, ',');) if (const auto e = x.find('='); e != std::string::npos) { const int bit = std::atoi(x.c_str()); const auto paint = static_cast<uint32_t>(std::strtoul(x.c_str() + e + 1, nullptr, 16)); if (bit >= 0 && bit < kZones) u.sets.push_back({bit, paint}); } }
         if (!u.name.empty() && curated.size() < 2000) curated.push_back(std::move(u)); return true; }
     const int bit = std::atoi(c[2].c_str()); if (bit < 0 || bit >= kZones || c[3].empty()) return true;
-    if (!_stricmp(c[3].c_str(), "No color")) { start_hidden[finish_key(m)] |= 1u << bit; return true; }
+    if (!_stricmp(c[3].c_str(), "No color")) { start_hidden[finish_key(m)] |= 1ull << bit; return true; }
     int f = -1; for (int i = 0; i < kFinishes; ++i) if (!_stricmp(kFinishNames[i], c[3].c_str())) f = i; if (f < 0 && c[3][0] >= '0' && c[3][0] <= '9') f = std::atoi(c[3].c_str());
     if (f < 0 || f >= kFinishes) return true; auto [at, fresh] = start_finish.try_emplace(finish_key(m)); if (fresh) at->second.fill(-1); at->second[bit] = static_cast<int8_t>(f); return true;
 }
 bool write_whole(const char* name, const std::string& text);
 void save_finishes() {
     std::ostringstream o;
-    for (const auto& f : finishes) { o << std::hex << f.model << " hide=" << f.hidden << std::dec; for (int k = 0; k < kZones; ++k) if (f.zone[k] >= 0) o << " z" << k << '=' << int(f.zone[k]); for (int i = 0; i < 3; ++i) if (f.in[i] >= 0) o << " i" << i << '=' << int(f.in[i]); o << '\n'; }
+    for (const auto& f : finishes) { o << std::hex << f.model << " hide=" << uint32_t(f.hidden); if (f.hidden >> 32) o << " hide2=" << uint32_t(f.hidden >> 32); o << std::dec; for (int k = 0; k < kZones; ++k) if (f.zone[k] >= 0) o << " z" << k << '=' << int(f.zone[k]);   /* hide2 and s: an older plugin skips them */
+        for (int i = 0; i < kNamedBits; ++i) if (f.surf[i] >= 0) o << " s" << kNamedBit + i << '=' << int(f.surf[i]); for (int i = 0; i < 3; ++i) if (f.in[i] >= 0) o << " i" << i << '=' << int(f.in[i]); o << '\n'; }
     write_whole("modded_bodies_finishes", o.str());
 }
 void load_finishes() {
     std::ifstream in(dir / "modded_bodies_finishes.txt"); std::string line;
     while (std::getline(in, line)) { std::istringstream l(line); uint64_t m = 0; l >> std::hex >> m >> std::dec; if (!m) continue; auto& f = finish_for(m);
         for (std::string x; l >> x;) { const auto e = x.find('='); if (e == std::string::npos) continue; const char* v = x.c_str() + e + 1;
-            if (x.rfind("hide=", 0) == 0) f.hidden = static_cast<uint32_t>(std::strtoul(v, nullptr, 16));
+            if (x.rfind("hide=", 0) == 0) f.hidden = (f.hidden & ~0xFFFFFFFFull) | static_cast<uint32_t>(std::strtoul(v, nullptr, 16));
+            else if (x.rfind("hide2=", 0) == 0) f.hidden = (f.hidden & 0xFFFFFFFFull) | (uint64_t(std::strtoul(v, nullptr, 16)) << 32);
+            else if (x[0] == 's') set_surface_saved(f, std::atoi(x.c_str() + 1), std::atoi(v));
             else if (const int n = std::atoi(x.c_str() + 1), y = std::atoi(v); y >= 0 && y < kFinishes) { if (x[0] == 'z' && n >= 0 && n < kZones) f.zone[n] = static_cast<int8_t>(y); if (x[0] == 'i' && n >= 0 && n < 3) f.in[n] = static_cast<int8_t>(y); } } }
 }

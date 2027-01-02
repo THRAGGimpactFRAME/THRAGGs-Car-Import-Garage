@@ -46,7 +46,7 @@ def _read_ok(game):
     if not d: return "The launcher has not read your GTA 6 yet."
     try:
         src = Path(d["source"]); title = Path(d["title"]); was = d["sourceInputs"]
-        if not _fits(title.parent, game): return "Your LMB plays another GTA 6 folder now, and the launcher has not read that one yet."
+        if not _fits(title.parent, game): return "Your game program plays another GTA 6 folder now, and the launcher has not read that one yet."
         if not _same(src.parent, V/"References") or not d["handlingReady"] or not d["startupInputsComplete"] or not (V/"GameData/VerifiedInputs"/HANDLING).is_file() or not all((src/n).is_file() for n in d["preparedFiles"]): return "Some of the parts read from your GTA 6 are missing."
     except (KeyError, TypeError): return "The launcher has not read your GTA 6 yet."
     try:
@@ -61,7 +61,7 @@ def _place_ok(key, game):
     base = V/"Runners"/key/"VehicleForge"; cfg = _json(base/"multi-host.json") if key else {}
     try:
         ok = cfg and _json(base/"runner.json") and _same(cfg["root"], base.parent/"session") and _same(Path(cfg["privateArchive"]).parent.parent, V/"GameEnvironments") and Path(cfg["privateArchive"]).is_file() and cfg["lastBody"]
-        if ok and not (_same(Path(cfg["arguments"][1]).parent, cfg["sharedGameSource"]) and _fits(cfg["sharedGameSource"], game)): return "Your LMB plays another GTA 6 folder now, and the place for your cars still belongs to the old one."
+        if ok and not (_same(Path(cfg["arguments"][1]).parent, cfg["sharedGameSource"]) and _fits(cfg["sharedGameSource"], game)): return "Your game program plays another GTA 6 folder now, and the place for your cars still belongs to the old one."
     except (KeyError, TypeError, IndexError): ok = False
     return "" if ok else "The place where your cars are put together is not made yet."
 def needed():
@@ -77,13 +77,13 @@ def _reparse(p):
         except OSError: pass
 def check():
     out = []; lmb = places.lmb(); game = places.game()
-    if not lmb or not lmb.is_dir(): out.append("Choose your LMB folder first.")
-    elif not game: out.append("Your LMB does not know your game yet. Start LMB once, let it find GTA 6, then come back.")
-    elif not (game/TITLE).is_file(): out.append(f"GTA 6 is not in the folder that your LMB uses ({game}). Connect that disk, or start LMB once and choose the game folder there.")
+    if not lmb or not lmb.is_dir(): out.append("Choose where you play first (LMB, Tequila or CNF).")
+    elif not game: out.append("The program you play with does not know your game yet. Start it once, let it find GTA 6, then come back.")
+    elif not (game/TITLE).is_file(): out.append(f"GTA 6 is not in the folder that the program you play with uses ({game}). Connect that disk, or start that program once and choose the game folder there.")
     else:
         gone = [n for n in ARCHIVES if not (game/n).is_file()]
         if gone: out.append(f"Your GTA 6 folder is not complete: {', '.join(gone)} is missing in {game}. Put the missing files back, then try again.")
-        elif (game/TITLE).stat().st_size != TITLE_SIZE: out.append("This is another version of GTA 6. The launcher works only with version 1.0.2.1. Choose an LMB folder that plays that version.")
+        elif (game/TITLE).stat().st_size != TITLE_SIZE: out.append("This is another version of GTA 6. The launcher works only with version 1.0.2.1. Choose a program that plays that version.")
         if str(game).startswith("\\\\"): out.append("Your GTA 6 is on another computer. Copy it to a disk of this PC first.")
     if steps.game_running(): out.append("GTA 6 is running. Close the game first.")
     link = _reparse(ROOT)
@@ -92,7 +92,7 @@ def check():
     try:      # 2 GB for the setup and the first cars; the start archive in LMB is a full copy, made with the first car
         want = {ROOT: 2 << 30}; pack = game/"packs.rpf" if game else None
         if lmb and lmb.is_dir() and pack and pack.is_file():
-            there = lmb/"bin/car-bodies/packs.rpf"; more = (0 if there.is_file() else pack.stat().st_size)+(3 << 30)
+            there = places.bodies(lmb)/"packs.rpf"; more = (0 if there.is_file() else pack.stat().st_size)+(3 << 30)
             if os.stat(lmb).st_dev == os.stat(ROOT).st_dev: want[ROOT] += more
             else: want[lmb] = more
         for p, n in want.items():
@@ -147,7 +147,7 @@ def _read_game(game):
     from local_game_resources import LocalGameResources
     title = game/TITLE; reader = LocalGameResources(title); say(.05, "Checking the version of your GTA 6")
     try: reader.verify_title()
-    except ValueError: raise Stop("This is another version of GTA 6. The launcher works only with version 1.0.2.1. Choose an LMB folder that plays that version.")
+    except ValueError: raise Stop("This is another version of GTA 6. The launcher works only with version 1.0.2.1. Choose a program that plays that version.")
     say(.15, "Reading the list of cars"); changeset, note = reader.changeset(authorized_protected_read=True); print(note)
     say(.25, "Reading the car parts"); catalog, note = reader.catalog(); print(note)
     row = dict(directory=str(game), title=str(title), catalog=str(catalog), changeset=str(changeset)); say(.35, "Reading the car the new ones are built on")
@@ -212,6 +212,6 @@ def main():
         if isinstance(e, OSError) and (e.errno == 28 or getattr(e, "winerror", 0) in (39, 112)): last = "The disk is full. Make room on it, then try again."
         elif isinstance(e, PermissionError): last = "A file could not be opened. Close GTA 6 and LMB, look whether a virus scanner blocks the launcher, then try again."
         elif isinstance(e, OSError): last = "A file could not be read or written. Check that the disks with GTA 6 and the launcher are connected, then try again."
-        else: last = "Your GTA 6 files could not be read as expected. Let LMB check the game files, then try again."
+        else: last = "Your GTA 6 files could not be read as expected. Check the game files, then try again."
         print(last, flush=True); return 1
 if __name__ == "__main__": sys.exit(main())

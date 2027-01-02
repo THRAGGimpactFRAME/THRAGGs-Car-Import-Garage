@@ -35,6 +35,7 @@ if __name__ == "__main__":
         import json, insideglass
         src = Path(sys.argv[2]).resolve(); inside, extra, tints = insideglass.install(src.parent/json.loads(src.read_text(encoding="utf-8"))["source"], say)   # inside colors and window tint
         if (src.parent/"settings.json").exists():   # brushed color areas of the launcher sit on other part numbers (materialsdata.py)
+            ZONES.update({n: int(v) for n, v in json.loads((src.parent/"settings.json").read_text(encoding="utf-8")).get("own_zones", {}).items()})      # named part colors (partcolordata.py)
             ZONES.update({n: int(v) for n, v in json.loads((src.parent/"settings.json").read_text(encoding="utf-8")).get("zone_parts", {}).items() if n in ZONES})
         def graphite(rows):
             body.clear(); body.update(i for i, r in enumerate(rows) if r["name"].startswith("carpaint body"))
@@ -42,7 +43,8 @@ if __name__ == "__main__":
             zone.clear(); zone.update({i: ZONES[r["name"].split()[2]] for i, r in enumerate(rows) if r["name"].startswith("carpaint zone")})
             zone.update({i: 98 for i, r in enumerate(rows) if r["name"].startswith("carpaint hood")})   # dark hoods and roofs (hoodpaint.py): near black, not in the menu
             found = find(rows); own = extra(rows); zone.update(own)
-            if found: found["material_indices"] = sorted({*found["material_indices"], *own})
+            woven = {i for i, r in enumerate(rows) if r["name"].startswith("carpaint zone x") and " weave" in r["name"]}   # part colors with a surface picture: find() leaves textured materials out
+            if found: found["material_indices"] = sorted({*found["material_indices"], *own, *woven})
             elif own: raise SystemExit("no body paint found: the inside can't take colors")
             return found
         def attributes(section, graphics, count, slots):

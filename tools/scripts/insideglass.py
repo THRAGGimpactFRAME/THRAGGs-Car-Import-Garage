@@ -161,10 +161,16 @@ class Shelter:
                 a[free,:3]=DRY; n[0]+=int(free.sum()); n[1]+=points; del a
         say(f"dry inside: {n[0]} of {n[1]} points"+(f", {n[2]} parts without that channel" if n[2] else "")); return bytes(out)
 
+def weave(source):
+    """paint materials that show a surface (launcher/partcolordata.py): their gray picture darkens the paint -> {material: what gray() needs}"""
+    import json,re,struct
+    d=Path(source).read_bytes(); M=json.loads(d[20:20+struct.unpack_from("<I",d,12)[0]]).get("materials",[])
+    return {i:dict(name=m["name"],mean=1.,scale=1.) for i,m in enumerate(M) if re.match(r"carpaint zone x\d+ weave\d",m.get("name",""))}
+
 def install(source,say=print):
     """hooks for one compile. Returns (extra, finish): extra(rows) -> {material: part} for forge's part numbers, finish(section, graphics, count) after the paint."""
     import native_materials,vehicle_paint
-    shelter=Shelter(source); want,text=plan(source); [say("inside  "+t) for t in text]; names=[]; C=native_materials.MaterialCompiler; old_compile,old_texture,old_bind=C.compile,C.texture,vehicle_paint.bind_vehicle_paint
+    shelter=Shelter(source); want,text=plan(source); both={**weave(source),**want}; [say("inside  "+t) for t in text]; names=[]; C=native_materials.MaterialCompiler; old_compile,old_texture,old_bind=C.compile,C.texture,vehicle_paint.bind_vehicle_paint
     def compile_(self,appearance,root,white_leds=()):
         a=dict(appearance); self.watch=a["materials"]=Watch(appearance["materials"]); a["automotive"]=appearance.get("automotive") or __import__("automotive").plan(appearance); self.last=(-1,b"")
         any_=any(tag(m.get("name","")) in SLOTS for m in list.__iter__(self.watch))
@@ -176,13 +182,13 @@ def install(source,say=print):
         if i>=0 and not linear and not two_channels:
             if i in self.glass and self.last[0]!=i: data=full(data)
             self.last=(i,data)
-        x=want.get(i)
+        x=both.get(i)
         if two_channels and x and self.last[0]==i:           # the roughness picture has no place in the paint shader: its link carries the gray picture to bind()
             if list.__getitem__(w,i)["name"]!=x["name"]: raise ValueError("materials moved: "+x["name"])
             return old_texture(self,gray(self.last[1],x["mean"],x["scale"]),False,False,limit)
         return old_texture(self,data,linear,two_channels,limit)
     def bind(section,count,slots,accents=()):
-        base,S=shaders(section,count); far=base==3; mine={} if far else {i:struct.unpack_from("<Q",section,place(section,S[base+i],0xc6f46e79))[0] for i in want}
+        base,S=shaders(section,count); far=base==3; mine={} if far else {i:struct.unpack_from("<Q",section,place(section,S[base+i],0xc6f46e79))[0] for i in both}
         out=bytearray(old_bind(section,count,{i:p for i,p in slots.items() if not (far and i in want)} if isinstance(slots,dict) else slots,accents)); _,S=shaders(out,count)
         for i,link in mine.items(): struct.pack_into("<Q",out,place(out,S[base+i],0xcc155f4b),link)
         return bytes(out)

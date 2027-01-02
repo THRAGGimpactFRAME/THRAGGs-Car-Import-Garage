@@ -218,6 +218,10 @@ def apply(source, target, edits, select=None, engine=None, exclude=()):
     """returns the numbers of the materials that are body paint now because of an edit. select, engine: doc["select"], doc["engine"]; exclude: the parts that are left out anyway"""
     f = Glb(source); paint, _ = change(f, edits, picked(select, engine, source), exclude, body=(select or {}).get("_body"))
     if (engine or {}).get("mode") == "other" and engine.get("id"): add_engine(f, engine)
+    import partnames, steps, unmerge
+    partnames.apply(f, steps.names_kept(Path(source).parent, dict(exclude=list(exclude))))      # the build reads the same words as the search
+    unmerge.apply(f, (steps.load(Path(source).parent/"launcher.json", {}) or {}).get("wheels"), steps.names_kept(Path(source).parent, dict(exclude=list(exclude))))
+    for x in f.g["nodes"]: x.pop("_canon", None)
     f.save(target); return paint
 
 def change(f, edits, picks=None, exclude=(), track=False, body=None, shared=False):
@@ -235,6 +239,10 @@ def change(f, edits, picks=None, exclude=(), track=False, body=None, shared=Fals
         what, _, kind = e["use"].partition(" ")
         if what == "zone":
             name = f"carpaint zone {kind}"
+            if name not in made: g["materials"].append(dict(name=name, doubleSided=True, pbrMetallicRoughness=dict(baseColorFactor=[GRAY, GRAY, GRAY, 1.], metallicFactor=0., roughnessFactor=.3))); made[name] = len(g["materials"])-1
+            return made[name]
+        if what == "partcolor":                              # partcolordata.py: body paint while the car is built; its body() stage renames it
+            name = f"carpaint body pc {kind}"
             if name not in made: g["materials"].append(dict(name=name, doubleSided=True, pbrMetallicRoughness=dict(baseColorFactor=[GRAY, GRAY, GRAY, 1.], metallicFactor=0., roughnessFactor=.3))); made[name] = len(g["materials"])-1
             return made[name]
         key = "use", e["use"], k

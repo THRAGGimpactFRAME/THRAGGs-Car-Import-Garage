@@ -76,24 +76,50 @@ def search(car, doc, first=None, live=lambda: True):
         if first: first(json.loads(json.dumps(out)))
         return out if live() else None
     import detect
-    plain = {k: v for k, v in doc.items() if k != "body"}; r = detect.everything(car, plain); out = dict(roles={k: as_parts(v) for k, v in r["roles"].items()}, hinges=r["hinges"], notes=list(r["notes"]), sure={k: 1. for k, v in r["roles"].items() if v}, say={}, body={}, paint=[], full=False, failed=bool(r.get("failed")))
+    plain = {k: v for k, v in doc.items() if k != "body"}
+    big = steps.odd_size(doc)
+    if big: return unmeasured(car, plain, big, live)
+    def made(r): return dict(roles={k: as_parts(v) for k, v in r["roles"].items()}, hinges=r["hinges"], notes=list(r["notes"]), sure={k: 1. for k, v in r["roles"].items() if v}, say={}, body={}, paint=[], full=False, failed=bool(r.get("failed")), why=r.get("why", ""), odd=bool(r.get("turned")))
+    r = detect.everything(car, plain, early=lambda r: first(made(r)) if first and live() else None, later=True)
     if not live(): return None
-    if first: first(json.loads(json.dumps(out)))
+    parts, broke = {}, None
     if hasattr(steps, "find_parts"):
+        try: parts = steps.find_parts(car, dict(plain, select={}), partial=True)
+        except Exception as e: traceback.print_exc(); broke = e
+    r.pop("engine")(); out = made(r)                          # the engine was looked for meanwhile
+    if broke: out["failed"] = True; out["why"] = out["why"] or detect.why(broke, "other parts")   # the page says "search failed", not "not in this file"
+    if parts:
         try:
-            for k, x in steps.find_parts(car, dict(plain, select={})).items():
+            for k, x in parts.items():
                 if k not in OF: continue
                 p = as_parts(x)
                 if p and not out["roles"].get(k): out["roles"][k] = p
                 out["sure"][k] = float(x.get("sure", 1)) if isinstance(x, dict) else 1.; out["say"][k] = (x.get("note") or "") if isinstance(x, dict) else ""
-        except Exception: traceback.print_exc(); out["failed"] = True   # the page says "search failed", not "not in this file"
+        except Exception: traceback.print_exc(); out["failed"] = True
     if not doc.get("paint"):                                 # nothing has the body color yet: what the file itself calls paint
         try:
             out["paint"] = steps.body_paint(car, doc.get("exclude"))
             if out["paint"] and not out["roles"].get("color_paint"): out["roles"]["color_paint"] = paint_parts(car, doc, out["paint"]); out["sure"]["color_paint"] = .9
         except Exception: traceback.print_exc()
     if not live(): return None
-    out["body"] = search_body(car, doc, out); out["full"] = True; return out
+    out["body"] = search_body(car, doc, out)
+    if out["odd"]:                                         # front and back or left and right may be swapped: nothing found by shape is sure
+        for k, v in out["roles"].items():
+            if v and k != "color_paint": out["sure"][k] = min(out["sure"].get(k, .5), .5); out["say"][k] = TURNED
+    out["full"] = True; return out
+TURNED = "The car in this file seems turned or mirrored, so front and back or left and right may be swapped. Please check it."
+def unmeasured(car, doc, why, live):
+    """a car file of the wrong size: only what needs no measure, the lamps and the body color"""
+    out = dict(roles={}, hinges={}, notes=[why], sure={}, say={}, body={}, paint=[], full=True, failed=True, why=why, odd=True)
+    try:
+        for k, v in steps.lamps(car, dict(doc, select={})).items():
+            if k != "notes" and v: out["roles"][k] = as_parts(v); out["sure"][k] = .5; out["say"][k] = "Please check it: the size of this car file is wrong."
+    except Exception: traceback.print_exc()
+    try:
+        mats = doc.get("paint") or steps.body_paint(car, doc.get("exclude"))
+        if mats: out["paint"] = [] if doc.get("paint") else mats; out["roles"]["color_paint"] = paint_parts(car, doc, mats); out["sure"]["color_paint"] = .9
+    except Exception: traceback.print_exc()
+    return out if live() else None
 def paint_parts(car, doc, mats):
     """every piece of the car with one of these materials, as parts"""
     import glb

@@ -308,7 +308,7 @@ static void startLauncher(const wstring& dir, const wstring& more = L"") { if (!
 
 // ---------- uninstall ----------
 static const wchar_t* MINE_D[] = { L"cars", L"downloads", L"appdata", L"tools\\logs", L"build\\laser" };
-static const wchar_t* MINE_F[] = { L"setup.json", L"plugin\\modded_bodies.txt", L"tools\\runner-key.txt" };
+static const wchar_t* MINE_F[] = { L"setup.json", L"runner-state.json", L"plugin\\modded_bodies.txt", L"tools\\runner-key.txt" };
 static vector<wstring> uninstall(const wstring& dir, const Options& o, const Tell& tell) {      // -> what could not be deleted
     std::shared_ptr<void> lock(only(), [](void* h) { if (h) CloseHandle(h); }); if (!lock) throw Stop{ L"Another setup of the launcher is running." };
     auto files = listed(dir); if (files.empty()) throw Stop{ L"There is no launcher in " + dir + L"." }; closedOrStop(dir); vector<wstring> left;

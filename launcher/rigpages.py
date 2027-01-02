@@ -15,8 +15,8 @@ import ui
 from toolpages import ToolPage
 from ui import button, label, row
 
-TREE = ("QTreeWidget { background: #15161c; border: 1px solid #2d2f3b; border-radius: 8px; padding: 3px; } QTreeWidget::item { padding: 3px; }"
-        " QTreeWidget::item:hover { background: #262833; } QTreeWidget::item:selected { background: #37292a; color: #fff; }")
+TREE = ("QTreeWidget { background: #1c1d1d; border: 1px solid #3b3d3c; border-radius: 3px; padding: 3px; } QTreeWidget::item { padding: 3px; }"
+        " QTreeWidget::item:hover { background: #363838; } QTreeWidget::item:selected { background: #4a4c4b; color: #fff; }")
 
 
 def dot(color, size=12):
@@ -434,14 +434,13 @@ class ModelParts(RigPage):
         view, s = self.win.view, self.scene()
         if not s or not view.selection_count()[0]:
             return
-        keep = view._selectable() & ~view.selection_mask()
-        view.select_none()
-        view.set_alone(s.parts(np.flatnonzero(keep)))
-        self.alone.setChecked(False)
+        self.win.hider.hide([self.win.hider.named(np.flatnonzero(view.selection_mask()))])
+        view.select_none()                                  # here the choice is what the next button works on: nothing unseen in it
 
     def show_all(self):
         self.alone.setChecked(False)
         self.win.view.set_alone(None)
+        self.win.hider.show_all()
 
     def leave(self):
         self.alone.setChecked(False)

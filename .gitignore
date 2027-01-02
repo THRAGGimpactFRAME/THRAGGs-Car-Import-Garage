@@ -1,5 +1,6 @@
 # made on each PC, never shared
-/src/
+/src/*
+!/src/cnf-host/
 /build/
 /cars/
 /downloads/
@@ -20,6 +21,7 @@
 !/tools/scratch-rims/build/
 !/tools/scratch-rims/rimsizes*.txt
 !/tools/scratch-view/hostdata.py
+!/tools/scratch-view/hostsizes.py
 /tools/installer/out/
 __pycache__/
 
@@ -42,6 +44,8 @@ __pycache__/
 *.pdb
 *.log
 /launcher/gamecars.json
+/launcher/gamesizes.json
+/runner-state.json
 /launcher/engines/
 /launcher/rims/
 /launcher/thumbs/

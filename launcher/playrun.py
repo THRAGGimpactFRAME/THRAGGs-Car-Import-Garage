@@ -458,7 +458,8 @@ class Session:
             yaw = np.array([[cs, 0, sn], [0, 1, 0], [-sn, 0, cs]])
             a = -math.remainder(w.spin, 2*math.pi)
             ca, sa = math.cos(a), math.sin(a)
-            turn = yaw@np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]])
+            lean = (getattr(v, "_wheel_tilt", None) or {}).get(name, np.eye(3))      # page Stance: the wheel turns around its leaning axle
+            turn = yaw@lean@np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]])@lean.T
             mid = np.array(at, float)
             mid[1] += w.comp-self.spec.height
             new, nn = np.eye(4), None

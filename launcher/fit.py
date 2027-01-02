@@ -11,6 +11,65 @@ RADII = {.324: "", .3365: "81b0f228", .349: "5da0aa08", .3615: "4b9685f4", .374:
 REAR_ONLY = {.3365: "0089a21f"}
 WIDTHS = {.265: "544b1504", .275: "61f4b057", .285: "71a9cfc1", .295: "8436fb70", .305: "51f996f6", .315: "088a841d", .325: "2646bf95", .335: "2d5d4dc2"}
 near = lambda table, v: min(table, key=lambda k: abs(k-v))
+SIZE = {"mode": "real", "percent": 100}      # a car without the key "size" is built in the real car's size
+# the real cars' wheelbases (m), by name and model years: many models are up to 10 % larger than the car they show
+REAL = [(r"trackhawk|grand cherokee", 2011, 2022, 2.915), (r"durango", 2011, 2030, 3.043), (r"challenger", 2008, 2024, 2.950), (r"charger", 2015, 2023, 3.058),
+        (r"jetta", 2019, 2030, 2.688), (r"\bm2\b", 2023, 2030, 2.747), (r"m240i", 2021, 2030, 2.741), (r"\bm3\b", 2021, 2030, 2.857), (r"\bm4\b", 2021, 2030, 2.857),
+        (r"\bm5\b", 2018, 2023, 2.982), (r"purosangue", 0, 3000, 3.018), (r"urus", 0, 3000, 3.003), (r"rs ?q8", 2019, 2030, 2.998), (r"s ?63 (coupe|mafia)", 2015, 2021, 2.945)]
+def real_wheelbase(doc):
+    """wheelbase of the real car, when its name says which one it is; None else"""
+    import re
+    name = f"{doc.get('maker') or ''} {doc.get('name') or ''}".lower(); year = int(str(doc.get("year") or 0)[:4]) if str(doc.get("year") or "")[:4].isdigit() else 0
+    return next((wb for p, a, b, wb in REAL if re.search(p, name) and (not year or a <= year <= b)), None)
+def size_key(doc):
+    """doc["size"] as the builder gets it: in mode "real" with the real car's wheelbase"""
+    size = dict(doc.get("size") or SIZE)
+    if size.get("mode") == "real" and real_wheelbase(doc): size["wheelbase"] = real_wheelbase(doc)
+    return size
+def _sizes():
+    """compiler/real_size.py: the one place where the size of a body as built is worked out (the builder uses it too)"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("real_size", Path(__file__).resolve().parents[1]/"src/vehicle-forge/compiler/real_size.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+real_size = _sizes()
+
+def wheelbase_of(wheels): return abs((wheels["lf"][2]+wheels["rf"][2]-wheels["lr"][2]-wheels["rr"][2])/2)
+def size_scale(wheelbase_model, size=None, length=None):
+    """k: metres as built per metre of the model"""
+    return real_size.scale(wheelbase_model, size or SIZE, length)
+def size_of(car, doc):
+    """dict(mode, k = as built : model, wheelbase (m, as built), model_wheelbase, ratio = as built : the old size that doc["fit"] is in); None without four wheels"""
+    w = doc.get("wheels") or {}
+    if len(w) < 4 or not wheelbase_of(w) > 1: return None
+    size = size_key(doc); wb = wheelbase_of(w); length = None
+    if size.get("mode") == "game":
+        car = Path(car); f = (car/"body-own.glb" if (car/"body-own.glb").is_file() else car/"body.glb") if doc.get("hand") else car/"vehicle.glb"
+        if f.is_file(): B, _ = read(f, w, doc.get("exclude") or ()); length = float(np.ptp(B[:, 2]))
+    k = size_scale(wb, size, length)
+    return dict(mode=size.get("mode") or "old", k=float(k), wheelbase=float(k*wb), model_wheelbase=float(wb), ratio=float(k*wb/BASE))
+def sized(f, ratio):
+    """the wheel choice f (in the old size, as the window holds it) for a car built ratio times as large: the game's nearest tire, and the wheels where the arches are now"""
+    if abs(ratio-1) < 1e-3: return dict(f)
+    out = dict(f); front = near(RADII, f["radius_front"]*ratio); rear = near(RADII, f["radius_rear"]*ratio)
+    if front != rear and not (front == STOCK_R and rear in REAR_ONLY): front = rear = near(RADII, (front+rear)/2)      # as in propose()
+    width = near(WIDTHS, min(f["width"]*ratio, .335)); out.update(radius_front=front, radius_rear=rear, width=float(width))
+    for a, n in (("front", "out_front"), ("rear", "out_rear")): out[n] = round(float(np.clip((HUB[a]+f[n]+f["width"]/2)*ratio-width/2-HUB[a], -.15, .15)), 3)
+    return out
+def built_fit(car, doc):
+    """doc["fit"] as it goes into the game"""
+    s = size_of(car, doc)
+    if not s: return dict(doc["fit"])
+    if not doc.get("hand"): return sized(doc["fit"], s["ratio"])
+    # a ready-made car: the game's list holds the tires as built last time; those it was made with are kept in fit-made.json
+    import handcar
+    made = handcar.made(car, doc.get("model"))["fit"]; mine = handcar.chosen(car, doc).get("fit") or {}; keys = ("radius_front", "radius_rear", "width")
+    out = sized({**doc["fit"], **made_fit(car, made)}, s["ratio"])
+    out.update({k: mine[k] for k in keys if k in mine and mine[k] != made[k]})      # a size picked by hand is taken as it is
+    return out
+def made_fit(car, now):
+    """tire radius and width a ready-made car was made with (now: what the game's list says, right as long as it was never built in another size)"""
+    import json
+    f = Path(car)/"fit-made.json"; old = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else now
+    return {k: old[k] for k in ("radius_front", "radius_rear", "width")}
 
 def read(path, wheels, skip=()):
     """body points (skip = node names that are not part of the body) and wheel points, both in metres of the file"""

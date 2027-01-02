@@ -75,7 +75,7 @@ if "tests" in STEPS:
         try: c, t = py(f"tools/scratch-view/{n}.py", *a.split(), cwd=D, t=280, PYTHONUTF8="1", RCB_SET="77", PYTHONUNBUFFERED="1", RCB_LMB=str(FAKE), **({"QT_QPA_PLATFORM": "offscreen"} if n == "uiadd" else {}))
         except subprocess.TimeoutExpired as e: c, t = 124, (e.stdout or b"").decode("utf-8", "replace")
         (W/f"test-{n}.txt").write_text(t, encoding="utf-8"); wrong = [l for l in t.splitlines() if l.lstrip().startswith("BAD") or "] BAD" in l or " BAD " in l or "Traceback" in l or "Error" in l]; ok(f"{n} (exit {c}): {t.strip().splitlines()[-1][:110] if t.strip() else ''}", c == 0 and not wrong, "\n".join(wrong[:12]))
-MINE = ("cars", "appdata", "downloads", "backups", "plugin", "setup.json", "tools/runner-key.txt", "tools/logs", ".setup", "build/laser")
+MINE = ("cars", "appdata", "downloads", "backups", "plugin", "setup.json", "runner-state.json", "tools/runner-key.txt", "tools/logs", ".setup", "build/laser")
 def tree(p):
     """the program as it is on the disk: {file: size and content}, without the user's things and what the steps make"""
     import hashlib; return {r: hashlib.md5(x.read_bytes()).hexdigest() for x in p.rglob("*") if x.is_file() for r in [x.relative_to(p).as_posix()] if not any(r == m or r.startswith(m+"/") for m in MINE) and not r.endswith((".pyc", "gamelivery.npz", "vcruntime140.dll", "installed-files.txt"))}
