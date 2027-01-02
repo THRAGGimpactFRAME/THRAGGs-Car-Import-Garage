@@ -10,7 +10,7 @@ import steps
 
 FILE, WORK = "handcar.json", "handbuild"
 CHOICES = ("name", "maker", "year", "edits", "exclude", "select", "body", "engine", "look", "fit", "rims", "own_rims", "seen", "color", "size", *buildhooks.KEYS)   # the player's
-RECORD = ("package", "built_from", "built", "hook_words")                                                   # what the last build left
+RECORD = ("package", "built_from", "built_of", "built", "hook_words")                                                   # what the last build left
 COPIED = ("body.vehicle", "settings.json", "lids.json", "pieces.json", "rims-game.npz", "import.vehicle")
 TAG = re.compile(r" ~(?:(is|id|it)([0-9a-f]{6})?|(f[lrm]|r[lrm]|w[frt]|l[ft]|s\d\d|r[lrc][bBv]|[fr][lr]i|pl))$")
 SUB = dict(indicator="i", daytime="d", headlight="h", reverse="v", brakelight="b", taillight="t")
@@ -704,6 +704,13 @@ def rename(work, doc):
     s = load(work/"settings.json"); s.update(name=doc["name"], manufacturer=doc["maker"] or "Car", year=doc["year"] or "2020"); steps.save(work/"settings.json", s)
     f = work/"body.vehicle"; p = load(f); p.update(name=s["name"], modelName=s["name"], manufacturer=s["manufacturer"], modelYear=s["year"]); steps.save(f, p)
 
+def choices_of(car, doc):
+    """changes as soon as the player's choices or the files of the car change, not with a newer launcher or builder: for the line "Build it again\""""
+    car = Path(car); mine = {k: v for k, v in chosen(car, doc).items() if k not in ("seen", "look")}; h = hashlib.sha256(json.dumps(mine, sort_keys=True).encode())
+    for f in (body_of(car), *(car/n for n in COPIED), car/"liveries.json", *sorted((car/"livery").rglob("*"))):
+        if f.is_file(): h.update(f"{f.name} {f.stat().st_size} ".encode()); h.update(f.read_bytes() if f.stat().st_size < 9 << 20 else str(f.stat().st_mtime_ns).encode())
+    return h.hexdigest()
+
 def state_of(car, doc):
     """changes as soon as anything that goes into the build of this car changes"""
     car = Path(car); mine = {k: v for k, v in chosen(car, doc).items() if k not in ("seen", "look")}; code = Path(__file__).parent
@@ -718,7 +725,8 @@ def state_of(car, doc):
 def state(car, doc, inside=True):
     """the line of the car in the list: "Not in the game", "In the game", "Build it again\""""
     if not inside: return "Not in the game"
-    built = doc.get("built_from")
+    if doc.get("built_of"): return "In the game" if doc["built_of"] == choices_of(car, doc) else "Build it again"
+    built = doc.get("built_from")      # built by an older launcher
     if built: return "In the game" if built == state_of(car, doc) else "Build it again"
     changed = {k for k in chosen(car, doc) if k not in ("seen", "look")}
     return "Build it again" if changed else "In the game"

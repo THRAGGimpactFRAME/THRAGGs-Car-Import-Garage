@@ -722,14 +722,14 @@ def build_hand(car, doc, say=print):
     """a ready-made car: a fresh copy of it with the player's choices, built. The finished files of the car stay as they are"""
     import handcar
     global _start
-    car = Path(car); now = handcar.state_of(car, doc); mark = car/handcar.WORK/"of.txt"; _start = 0.
+    car = Path(car); now, of = handcar.state_of(car, doc), handcar.choices_of(car, doc); mark = car/handcar.WORK/"of.txt"; _start = 0.
     if doc.get("built_from") == now and doc.get("package") and Path(doc["package"]).is_dir() and mark.is_file() and mark.read_text() == now: say("Nothing changed: using the finished files"); return []
     _start = .7; say = track(say, PREPARE+COMPILE, 0, _start); work, notes = handcar.prepare(car, doc, say); notes += size_hand(car, work, doc)
     say("Building the game files (about 1 minute)"); text = run(FORGE_RUN, "compile", beamed(work, car.name), log=f"c-{car.name}.log", say=say); m = re.search(r"^PACKAGE (.+)$", text, re.M)
     if not m: raise Problem(reason(text))
     notes += buildhooks.run("package", doc, Path(m[1].strip()), work, doc, say)
     if (work/"lids.json").is_file(): save(work/"lids.json", sized_lids(load(work/"lids.json", []), m[1].strip()))      # hinges for the plugin, in the size of the build
-    before = doc.get("package"); doc.update(package=m[1].strip(), built_from=now, state="built", built=str(datetime.datetime.now())[:16]); mark.write_text(now); handcar.save(car, doc); clear_builds(doc["model"], doc["package"], before); return notes
+    before = doc.get("package"); doc.update(package=m[1].strip(), built_from=now, built_of=of, state="built", built=str(datetime.datetime.now())[:16]); mark.write_text(now); handcar.save(car, doc); clear_builds(doc["model"], doc["package"], before); return notes
 def sized_lines(car, doc, rows):
     """the game's list with the tires of this ready-made car as its size asks; the ones it was made with are kept in fit-made.json"""
     import handcar

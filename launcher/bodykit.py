@@ -26,7 +26,7 @@ def find(c, car, doc, lids, lamps, out, add):
     taken = np.zeros(len(c.L), bool)                      # triangles of the doors and lids in an island that is no lid itself
     for i in ("hood", "trunk", "door_left", "door_right", "door_left_rear", "door_right_rear", "sunroof", "fuel_flap"):
         if i in c.got: taken[c.got[i]] = True
-    taken &= ~(lid | other)[c.L]; free = ~clear & ~other & (c.A > 2e-4); hull = seen(c)
+    taken &= ~(lid | other)[c.L]; free = ~clear & ~other & (c.A > 2e-4) & ~c.of(lambda g: str(g["node"]).startswith("tub_"), None); hull = seen(c)      # tub_sheet, tub_skirt: the panels closeholes.py puts into the trunk
     def put(id, m, sure=.55, note=NOTE, least=.01):
         m = m & ~used
         if id in out or c.A[m].sum() <= least: return

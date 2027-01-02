@@ -22,7 +22,7 @@ Words used here:
 | Size | As large as the real car, or another size you choose in the launcher |
 | Openings | Doors, rear doors, hood, trunk, sunroof, folding roof |
 | Damage | Dents, breaking glass, parts that come off, repair |
-| Registered cars | Keep their body, plate and parts after a restart |
+| Registered cars | Keep their body, plate, parts, ride height, wheel tilt and engine power after a restart |
 | Sound | The engine sound of a GTA VI car that you choose |
 
 ## Mod shop pages
@@ -107,7 +107,7 @@ Front and rear logo are kept apart.
 | Body Damage, Engine Damage | Stock, no damage, or double |
 | Doors, Hood and Trunk; Wheel Strength; Tire Strength; Lamp Strength | What can come off, burst or break |
 
-Except for brightness and sound, these count for the one registered car you bought them for. For a car that is not registered they count for its kind. Wheel tilt, power, speed, grip and sound were not checked while driving yet.
+Except for brightness and sound, these count for the one registered car you bought them for. For a car that is not registered they count for its kind. Power, speed, grip and sound were not checked while driving yet.
 
 ### Glass and inside
 
@@ -197,7 +197,7 @@ The plugin reads the game's actions, not fixed keys. Your own key settings and a
 
 ## Seats and people
 
-- Driver and front passenger sit in every car. A car with rear doors also has two seats in the back; a person sitting there was not looked at closely yet.
+- Driver and front passenger sit in every car. A car with rear doors also has two seats in the back; a character walks to the rear door, opens it and sits down.
 - Passengers come along when the car changes its body. When the new body has no seats in the back, whoever sits there gets out first.
 - Seats, steering wheel and hands are placed for each model. The steering wheel turns.
 - Cars with a closed roof stay dry inside when it rains.
@@ -237,8 +237,8 @@ With the menu of Vise Forge there are a few extra pages under F4 > Extensions, a
 | Handling, damage settings, materials, curated liveries | Seen in the game on one or two cars only |
 | Folding roofs | Tried once with a part of another car, not on a real convertible |
 | Ride height | Seen in the game: what was bought stays |
-| Wheel tilt, engine power, top speed, grip and engine sound from the shop | Not checked while driving |
-| Part colors and original paint after a restart | Not tested |
+| Engine power, top speed, grip and engine sound from the shop | Not checked while driving |
+| Original paint after a restart | Not tested |
 | Turn signals of cars in traffic, long drives, the horn | Not tested |
 
 What does not work: [TROUBLESHOOTING.md, known issues](TROUBLESHOOTING.md#known-issues).

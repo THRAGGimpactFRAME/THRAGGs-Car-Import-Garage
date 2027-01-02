@@ -64,7 +64,7 @@ Windows 10 or 11 (64-bit, a processor with AVX2) and GTA VI **1.0.2.1**.
 - On SUVs, the tailgate does not open any more after a hard crash, until the car is repaired.
 - Rear windows do not roll down.
 - Handling, damage and materials were checked in the game on one or two cars only.
-- New in 0.1.2 and not checked while driving: wheel tilt, engine power, top speed, grip and engine sound bought in the mod shop.
+- New in 0.1.2 and not checked while driving: engine power, top speed, grip and engine sound bought in the mod shop.
 - Nobody has run the steps in [SETUP.md](SETUP.md) from start to finish on a second PC.
 
 More in the [known issues](docs/TROUBLESHOOTING.md#known-issues).

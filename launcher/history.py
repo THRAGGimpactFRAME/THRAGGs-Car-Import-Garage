@@ -2,7 +2,7 @@
 A step is the whole state as text; the parts of launcher.json that a build writes are no steps.
 The steps of each car are kept until the window closes: looking at another car and coming back loses nothing."""
 import hashlib, json, time
-BUILD = {"version", "package", "built", "built_from", "built_user", "built_by", "state", "measured", "look_put", "download", "model", "wheels", "exclude", "exclude_before", "notes", "color", "hand", "seen"}     # not made by the user
+BUILD = {"version", "package", "built", "built_from", "built_of", "built_user", "built_by", "state", "measured", "look_put", "download", "model", "wheels", "exclude", "exclude_before", "notes", "color", "hand", "seen"}     # not made by the user
 
 
 def settings(doc): return {k: v for k, v in doc.items() if k not in BUILD}

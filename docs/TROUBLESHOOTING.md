@@ -127,9 +127,8 @@ The game was seen using 11 to 22 GB. A build needs memory too. Close the game be
 - A second PC. Everything was built and tested on one.
 - The installer on a PC without Python.
 - Handling, damage settings, materials and curated liveries: seen in the game on one or two cars only.
-- Bought in the mod shop, but not checked while driving: wheel tilt, engine power, top speed, grip, engine sound, tires that can't burst.
-- Part colors and the original paint after a restart of the game.
-- A person sitting in the back.
+- Bought in the mod shop, but not checked while driving: engine power, top speed, grip, engine sound, tires that can't burst.
+- The original paint after a restart of the game.
 - Runners other than LMB, Tequila and CNF ("Other runners", experimental), and CNF on a second PC.
 - Real convertibles, turn signals of cars in traffic, long drives with a gamepad, the horn.
 

@@ -26,6 +26,7 @@ R = Path(sys.argv[1]); skip = set(sys.stdlib_module_names); bad = {}
 V = R/("src/vehicle-forge-rims" if "rims" in sys.argv[2] else "src/vehicle-forge"); f = R/sys.argv[2]
 sys.path[:0] = [str(p) for p in (f.parent, R/"launcher", R/"tools/scripts", R/"tools/scratch-rims/build", V, *(V/k for k in ("studio", "compiler", "research")))]; os.environ.update(LOCALAPPDATA=str(R/"appdata/Local"), APPDATA=str(R/"appdata/Roaming"), QT_QPA_PLATFORM="offscreen")
 sys.argv = [str(f)]; pack = f.parent.name if (f.parent/"__init__.py").is_file() else None
+if pack == "theme": import ui      # the launcher always loads its controls first
 for n in ast.walk(ast.parse(f.read_text(encoding="utf-8-sig"))):
     if not isinstance(n, (ast.Import, ast.ImportFrom)) or isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names): continue
     try: exec(compile(ast.Module([n], []), str(f), "exec"), {"__name__": "x", "__package__": pack})

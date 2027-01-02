@@ -8,6 +8,7 @@ Changes in **THRAGG's Car Import Garage**. Dates are from the author's work note
 
 - Cars have their real size. The launcher shows the sizes next to those of the game's car.
 - Rear doors open as on the game's four-door cars, with seats behind them, and the doors still open in the right place after a crash.
+- An open trunk is closed from inside: you no longer see the ground through it. Newly built cars get this too.
 - New mod shop pages: ride height, wheel tilt and track width, front and rear; headlight brightness, engine power, top speed, grip, engine sound and how much damage the car takes.
 - The model's original paint can be chosen. Up to eight areas of a car can have their own color and material, such as carbon.
 - Changes made in the mod shop are kept after a restart. Colors are saved at once.
@@ -22,9 +23,8 @@ Changes in **THRAGG's Car Import Garage**. Dates are from the author's work note
 
 ### Not checked in the game yet
 
-- Bought in the mod shop, but not checked while driving: wheel tilt, engine power, top speed, grip, engine sound, tires that can't burst.
-- Part colors and the original paint after a restart of the game.
-- A person sitting in the back.
+- Bought in the mod shop, but not checked while driving: engine power, top speed, grip, engine sound, tires that can't burst.
+- The original paint after a restart of the game.
 
 Cars that you built before keep their old size until you build them again.
 

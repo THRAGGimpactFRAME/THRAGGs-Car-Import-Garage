@@ -7,6 +7,6 @@
  ],
  "vise": {
   "about": "The part of VISE that brings the cars into the game (plugins/vise-vfs.asi), seen working.",
-  "parts": ["d143925cc244fe4201f402201348c50ff61c713034af8b404c506adb28b62a9f", "610a24d869b7e11da7fdeac76e85e3957b78158d233080419552bc1b1677c6ee"]
+  "parts": ["d143925cc244fe4201f402201348c50ff61c713034af8b404c506adb28b62a9f", "610a24d869b7e11da7fdeac76e85e3957b78158d233080419552bc1b1677c6ee", "bc857527b3ae70028f91d4bc26636e06ed13ef6bd2c436e0f4c8764b05cd0eb0"]
  }
 }
